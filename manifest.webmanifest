@@ -2,7 +2,7 @@
   "name": "PEP · Photo Ephemerides Planner",
   "short_name": "PEP",
   "description": "Planificador fotográfico: luna, sol, Vía Láctea, calendario del cielo y calculadoras.",
-  "start_url": "./index.html#luna",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

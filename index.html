@@ -14,36 +14,35 @@
 <style>
 :root{color-scheme:dark;--bg:#23253D;--panel:#2D304F;--line:#45497A;--ink:#EEF0FA;--mute:#A9ADCF;--acc:#A883F2;--btn:#8952EB;--cyan:#42CFFC;--moon:#f4efe0}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 main{max-width:1240px;margin:0 auto;padding:0 16px 32px}
 h1{font:700 clamp(28px,6vw,44px)/1.05 'Space Grotesk',Inter,sans-serif;margin:0}
-h2{font-size:22px;margin:36px 0 10px;font-weight:600}
+h2{font-size:18px;margin:26px 0 8px;font-weight:600}
 a{color:var(--acc)}
 pre,.scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <link rel="stylesheet" href="leaflet.css">
-<link rel="stylesheet" href="app.css?v=4.9">
+<link rel="stylesheet" href="app.css?v=5.0">
 </head>
 <body>
-<main>
-<header class="top">
-<div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v4.9</em></span></div></div>
-<h1 id="ttl">Luna sobre el sujeto</h1>
-<p id="sub">Elige sujeto, día y altura de la luna: te digo a qué hora y desde dónde disparar.</p>
-<nav id="subnav" class="subnav" aria-label="Apartados"></nav>
+<header id="appbar" class="appbar">
+<button type="button" id="back" class="ib" aria-label="Volver" data-ic="back"></button>
+<div class="abt"><b id="ttl">PEP</b><span id="sub"></span></div>
+<button type="button" id="gearChip" class="gchip" aria-label="Cambiar cámara, objetivo, focal y diafragma"></button>
 </header>
-
-<form id="gear" class="gear" autocomplete="off">
+<form id="gear" class="gear" autocomplete="off" hidden>
 <label>Cámara<select id="gCam"></select></label>
 <label>Objetivo<select id="gLens"></select></label>
 <label>Focal: <output id="gFv"></output><input id="gF" type="range" min="16" max="50" step="1" value="50"></label>
 <label>Diafragma<select id="gN"></select></label>
 </form>
+<main>
+<nav id="subnav" class="subnav" aria-label="Apartados"></nav>
 
 <!-- PLANIFICADOR -->
 <section id="v-luna" class="view">
-<div id="tgts" class="seg" role="group" aria-label="Qué fotografiar"><button type="button" data-tg="moon">Luna</button><button type="button" data-tg="sun">Sol</button><button type="button" data-tg="ecl">Eclipse</button><button type="button" data-tg="mw">Vía Láctea</button><button type="button" data-tg="met">Meteoros</button></div>
+<div id="tgts" class="seg segi" role="group" aria-label="Qué fotografiar"><button type="button" data-tg="moon" data-ic="moon" data-l="Luna"></button><button type="button" data-tg="sun" data-ic="sun" data-l="Sol"></button><button type="button" data-tg="ecl" data-ic="ecl" data-l="Eclipse"></button><button type="button" data-tg="mw" data-ic="mw" data-l="V. Láctea"></button><button type="button" data-tg="met" data-ic="met" data-l="Meteoros"></button></div>
 <div class="hero">
 <div>
 <svg id="visor" viewBox="0 0 600 400" role="img" aria-label="Simulación del encuadre"></svg>
@@ -77,23 +76,20 @@ pre,.scroll{overflow-x:auto}
 <div><b id="rRatio">–</b><span id="rRatioL">Respecto al sujeto</span></div>
 <div><b id="rLuz">–</b><span id="rSol">Luz</span></div>
 </div>
-<div class="where">
-<span>Dispara desde <b id="rPos">–</b></span>
-<a class="btn" id="rMap" href="https://www.google.com/maps" target="_blank" rel="noopener">Abrir en Google Maps</a>
-<button type="button" class="btn alt" id="copy">Copiar coordenadas</button>
+<p class="spot">Dispara desde <b id="rPos">–</b></p>
+<div class="tools" role="toolbar" aria-label="Acciones del plan">
+<button type="button" class="tb" id="lSave" data-ic="save" data-l="Guardar"></button>
+<button type="button" class="tb" id="lMap" data-ic="map" data-l="Mapa"></button>
+<button type="button" class="tb" id="l3d" data-ic="cube" data-l="Vista 3D"></button>
+<button type="button" class="tb" id="lLos" data-ic="obst" data-l="Obstáculos"></button>
+<a class="tb" id="lSv" href="https://www.google.com/maps" target="_blank" rel="noopener" data-ic="street" data-l="Street View"></a>
+<a class="tb" id="rMap" href="https://www.google.com/maps" target="_blank" rel="noopener" data-ic="pin" data-l="Maps"></a>
+<button type="button" class="tb" id="lKml" data-ic="earth" data-l="Earth"></button>
+<a class="tb" id="lGcal" href="https://calendar.google.com" target="_blank" rel="noopener" data-ic="cal" data-l="Calendar"></a>
+<button type="button" class="tb" id="copy" data-ic="copy" data-l="Coordenadas"></button>
+<button type="button" class="tb" id="lLink" data-ic="link" data-l="Enlace"></button>
 </div>
-<div class="where">
-<button type="button" class="btn" id="lSave">Guardar plan</button>
-<button type="button" class="btn alt" id="lMap">Ver en el mapa</button>
-<button type="button" class="btn alt" id="lKml">Google Earth (.kml)</button>
-<a class="btn alt" id="lGcal" href="https://calendar.google.com" target="_blank" rel="noopener">Google Calendar</a>
-<span id="msg" class="cap"></span>
-</div>
-<div class="where">
-<button type="button" class="btn" id="l3d">Vista simulada 3D</button>
-<button type="button" class="btn alt" id="lLos">Comprobar obstáculos</button>
-<a class="btn alt" id="lSv" href="https://www.google.com/maps" target="_blank" rel="noopener">Street View</a>
-</div>
+<p id="msg" class="cap"></p>
 <p class="cap" id="lLosR"></p>
 <p class="cap" id="rNota"></p>
 <h2 id="tbT">Todas las opciones de ese día</h2>
@@ -147,35 +143,66 @@ pre,.scroll{overflow-x:auto}
 <div id="bRes"></div>
 </section>
 
-<!-- MAPA -->
-<section id="v-mapa" class="view" hidden>
-<form id="fMap" class="panel inline" autocomplete="off">
-<label>Fecha<input id="mFecha" type="date"></label>
-<label class="wide">Hora: <output id="mTv"></output><input id="mT" type="range" min="0" max="1439" step="1" value="720"></label>
-</form>
-<div class="where"><input id="mQ" type="search" placeholder="Busca un sitio o pega coordenadas" aria-label="Buscar sitio" style="flex:1 1 200px;width:auto"><button type="button" class="btn" id="mGo">Buscar</button><button type="button" class="btn alt" id="mGps">Mi posición GPS</button><button type="button" class="btn alt" id="mSaveP">Guardar como lugar</button></div>
-<div id="mQr" class="chips"></div>
-<div class="seg" id="mMode" role="group" aria-label="Qué colocas al tocar el mapa"><button type="button" data-mm="me" class="on">Al tocar: tu punto de disparo</button><button type="button" data-mm="sub">Al tocar: el sujeto</button></div>
-<div id="mSubBox" class="panel inline" hidden>
-<label>Nombre del sujeto<input id="mSn" type="text" placeholder="Sujeto del mapa"></label>
-<label>Altura del sujeto (m)<input id="mSh" type="number" min="1" step="1" value="30"></label>
-<div class="where wide"><button type="button" class="btn alt" id="mKeep">Guardar como punto de interés</button><button type="button" class="btn" id="mToPlan">Planificar con este sujeto</button></div>
+<!-- MAPA (pantalla principal) -->
+<section id="v-mapa" class="view mapview" hidden>
+<div class="pnls" id="pnls">
+<div class="pc"><h4>Crepúsculos</h4><table class="tw" id="pTw"></table></div>
+<div class="pc"><h4 data-ic="sun" data-l="Sol"></h4><b id="mSun">–</b><p id="pSunRS"></p><p class="mut">Sombra de 1 m: <span id="mShadow">–</span></p></div>
+<div class="pc"><h4 data-ic="moon" data-l="Luna"></h4><b id="mMoon">–</b><p id="pMoonRS"></p></div>
+<div class="pc"><h4 data-ic="mw" data-l="Vía Láctea"></h4><b id="mCore">–</b><p id="pMw"></p></div>
+<div class="pc"><h4 data-ic="target" data-l="Sujeto"></h4><b id="mSub">–</b><p><span id="mSubL">Sujeto</span> · <span id="mAlt">–</span></p>
+<div class="pcb"><button type="button" class="tb sm" id="mLos" data-ic="obst" data-l="Línea de visión"></button><button type="button" class="tb sm" id="mDesn" data-ic="check" data-l="Usar desnivel" hidden></button><button type="button" class="tb sm" id="mToPlan" data-ic="plan" data-l="Planificar"></button></div></div>
 </div>
-<div class="where"><button type="button" class="btn" id="mPlay">Reproducir</button><button type="button" class="btn alt" id="mNow">Ahora</button><button type="button" class="btn alt" id="mPlan">Usar el plan</button><button type="button" class="btn alt" id="mPlace">Ir a mi lugar</button></div>
+<div class="pdots" id="pdots"></div>
+<div class="mapwrap">
 <div id="map"></div>
-<p class="cap" id="mNote"></p>
-<div class="where"><button type="button" class="btn alt" id="mLos">Línea de visión y desnivel</button><button type="button" class="btn alt" id="mDesn" hidden>Usar este desnivel en el plan</button></div>
-<p class="cap" id="mGeo"></p>
-<svg id="mProf" viewBox="0 0 600 160" role="img" aria-label="Perfil del terreno"></svg>
-<div class="legend"><span><i style="background:#ffd27a"></i>Salida del sol</span><span><i style="background:#ff9f43"></i>Puesta del sol</span><span><i style="background:#9fd8ff"></i>Salida de la luna</span><span><i style="background:#6f8fbf"></i>Puesta de la luna</span><span><i class="thick" style="background:#ffd27a"></i>Sol a esa hora</span><span><i class="thick" style="background:#f4efe0"></i>Luna a esa hora</span><span><i class="dash" style="background:#b48cff"></i>Núcleo de la Vía Láctea</span><span><i class="dash" style="background:#42CFFC"></i>Hacia el sujeto</span></div>
-<div class="figs">
-<div class="k"><b id="mSun">–</b><span>Sol: azimut · altura</span></div>
-<div><b id="mMoon">–</b><span>Luna: azimut · altura · iluminada</span></div>
-<div><b id="mCore">–</b><span>Núcleo de la Vía Láctea</span></div>
-<div class="k"><b id="mSub">–</b><span id="mSubL">Sujeto</span></div>
-<div><b id="mShadow">–</b><span>Sombra de un objeto de 1 m</span></div>
-<div><b id="mAlt">–</b><span>Altitud sobre el mar</span></div>
+<div class="fabs fl">
+<button type="button" class="fab" id="mSearchB" data-ic="search" aria-label="Buscar un sitio"></button>
+<button type="button" class="fab" id="mPlace" data-ic="home" aria-label="Ir a mi lugar"></button>
+<button type="button" class="fab" id="mPlan" data-ic="plan" aria-label="Usar el plan actual"></button>
 </div>
+<div class="fabs fr">
+<div id="mMode" class="fabpair" role="group" aria-label="Qué colocas al tocar el mapa"><button type="button" data-mm="me" class="fab on" data-ic="camera" aria-label="Al tocar: tu punto de disparo"></button><button type="button" data-mm="sub" class="fab" data-ic="target" aria-label="Al tocar: el sujeto"></button></div>
+<button type="button" class="fab" id="mGps" data-ic="gps" aria-label="Mi posición GPS"></button>
+<button type="button" class="fab big" id="mLayersB" data-ic="layers" aria-label="Capas y herramientas"></button>
+</div>
+<div id="mSearch" class="ovl" hidden>
+<div class="row2"><input id="mQ" type="search" placeholder="Sitio, dirección o coordenadas" aria-label="Buscar sitio"><button type="button" class="ib" id="mGo" data-ic="search" aria-label="Buscar"></button><button type="button" class="ib" id="mSearchX" data-ic="close" aria-label="Cerrar"></button></div>
+<div id="mQr" class="chips"></div>
+<button type="button" class="tb sm" id="mSaveP" data-ic="star" data-l="Guardar mi punto como lugar"></button>
+</div>
+<div id="mSubBox" class="ovl bot" hidden>
+<div class="row2"><input id="mSn" type="text" placeholder="Nombre del sujeto" aria-label="Nombre del sujeto"><input id="mSh" type="number" min="1" step="1" value="30" aria-label="Altura del sujeto en metros" style="max-width:90px"><span class="mut">m</span><button type="button" class="ib" id="mKeep" data-ic="star" aria-label="Guardar como punto de interés"></button></div>
+</div>
+<p id="mNote" class="toast"></p>
+<div id="mGeoBox" class="ovl bot" hidden><p class="cap" id="mGeo"></p><svg id="mProf" viewBox="0 0 600 160" role="img" aria-label="Perfil del terreno"></svg><button type="button" class="ib" id="mGeoX" data-ic="close" aria-label="Cerrar"></button></div>
+</div>
+<svg id="mChart" role="img" aria-label="Altura del sol, la luna y la Vía Láctea a lo largo del día; arrastra para cambiar la hora"></svg>
+<form id="fMap" class="trow" autocomplete="off">
+<button type="button" class="ib" id="mPrev" data-ic="prev" aria-label="Día anterior"></button>
+<button type="button" id="mDay" class="dayb" aria-label="Cambiar la fecha">–</button>
+<output id="mTv">–</output>
+<input id="mFecha" type="date" aria-label="Fecha">
+<button type="button" class="ib" id="mNext" data-ic="next" aria-label="Día siguiente"></button>
+<button type="button" class="ib" id="mNow" data-ic="clock" aria-label="Ahora"></button>
+<button type="button" class="ib" id="mPlay" data-ic="play" aria-label="Reproducir el día"></button>
+<input id="mT" type="range" min="0" max="1439" step="1" value="720" hidden>
+</form>
+<div id="layers" class="sheet" hidden>
+<div class="sh-h"><b>Capas y herramientas</b><button type="button" class="ib" id="layersX" data-ic="close" aria-label="Cerrar"></button></div>
+<p class="lbl">Tipo de mapa</p>
+<div class="seg" id="lyBase"><button type="button" data-b="Mapa">Mapa</button><button type="button" data-b="Satélite">Satélite</button><button type="button" data-b="Híbrido">Híbrido</button><button type="button" data-b="Relieve">Relieve</button></div>
+<p class="lbl">Herramienta sobre el mapa</p>
+<div class="seg segi" id="lyTool"><button type="button" data-t="none" data-ic="none" data-l="Ninguna"></button><button type="button" data-t="cdv" data-ic="fov" data-l="Campo de visión"></button><button type="button" data-t="pdc" data-ic="dof" data-l="Prof. de campo"></button></div>
+<p class="lbl">Capas</p>
+<div id="lyList"></div>
+</div>
+</section>
+
+<!-- MÁS -->
+<section id="v-mas" class="view" hidden>
+<div class="brand"><img src="icon-192.png" alt="" width="52" height="52"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v5.0</em></span></div></div>
+<div class="grid" id="masGrid"></div>
 </section>
 
 <!-- VISOR RA -->
@@ -191,7 +218,7 @@ pre,.scroll{overflow-x:auto}
 <label class="camonly" hidden>Campo de visión del móvil: <output id="raFv"></output><input id="raF" type="range" min="35" max="90" step="1" value="62"></label>
 <label class="camonly" hidden>Corrección de brújula: <output id="raOv"></output><input id="raO" type="range" min="-30" max="30" step="1" value="0"></label>
 </form>
-<div class="where"><button type="button" class="btn alt" data-ctr="moon">Mirar a la luna</button><button type="button" class="btn alt" data-ctr="sun">Mirar al sol</button><button type="button" class="btn alt" data-ctr="mw">Vía Láctea</button><button type="button" class="btn" id="raCam">Usar cámara y brújula</button></div>
+<div class="tools"><button type="button" class="tb" data-ctr="moon" data-ic="moon" data-l="Luna"></button><button type="button" class="tb" data-ctr="sun" data-ic="sun" data-l="Sol"></button><button type="button" class="tb" data-ctr="mw" data-ic="mw" data-l="Vía Láctea"></button><button type="button" class="tb" id="raCam" data-ic="camera" data-l="Cámara"></button></div>
 <p class="cap" id="raMsg">Arrastra el panorama para girar. Las trayectorias marcan cada hora; el punto grande es la posición a la hora elegida. Tus sujetos aparecen como marcas verticales con su altura aparente.</p>
 </section>
 
@@ -334,7 +361,8 @@ pre,.scroll{overflow-x:auto}
 
 <!-- PLANES -->
 <section id="v-planes" class="view" hidden>
-<p class="cap">Guarda planes desde Luna o desde el Calendario. Cada uno se puede pasar a tu calendario con avisos y abrir en Google Earth.</p>
+<form id="fImp" class="row2 imp" autocomplete="off"><input id="impQ" type="text" placeholder="Pega aquí un enlace o código de plan" aria-label="Enlace o código de plan"><button type="submit" class="ib" data-ic="load" aria-label="Cargar plan"></button></form>
+<p class="cap" id="impMsg">Guarda planes desde el mapa, el plan o el calendario. Si te paso un enlace de plan, tócalo o pégalo aquí.</p>
 <div id="plList"></div>
 <p class="cap" id="plMsg"></p>
 </section>
@@ -351,17 +379,18 @@ pre,.scroll{overflow-x:auto}
 </section>
 </main>
 
-<nav class="tabs" aria-label="Secciones">
-<a href="#buscar" data-g="luna" aria-label="Planificador" title="Planificador"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="7" r="3.6"/><path d="M5 21V12l2.5-3 2.5 3v9M3 21h18M7.5 6V9"/></svg></a>
-<a href="#efemerides" data-g="efem" aria-label="Cielo" title="Cielo"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M4.5 8.5l2 2M19.5 8.5l-2 2M5 21h14"/></svg></a>
-<a href="#calendario" data-g="cal" aria-label="Calendario" title="Calendario"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="15.5" cy="15.5" r="2"/></svg></a>
-<a href="#pdc" data-g="calc" aria-label="Cálculos" title="Cálculos"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3l2.8 6.6M21 12l-7.2 .5M16.5 19.8l-4.3-5.6M5.2 18l4.6-5.4M3.4 9.4l6.9 1.4M7.8 4l3 6.4"/></svg></a>
-<a href="#planes" data-g="mine" aria-label="Mis planes y equipo" title="Mis planes y equipo"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></a>
+<nav id="actbar" class="actbar" aria-label="Acciones del planificador">
+<a href="#buscar" data-ic="search" data-l="Buscar"></a>
+<a href="#ra" data-ic="ar" data-l="RA"></a>
+<a href="#luna" data-ic="plan" data-l="Plan"></a>
+<a href="#planes" data-ic="load" data-l="Cargar"></a>
+<button type="button" id="aSave" data-ic="save" data-l="Guardar"></button>
+<a href="#mas" data-ic="more" data-l="Más"></a>
 </nav>
 
 <script src="astronomy.browser.min.js"></script>
 <script src="leaflet.js"></script>
-<script src="app.js?v=4.9"></script>
+<script src="app.js?v=5.0"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>

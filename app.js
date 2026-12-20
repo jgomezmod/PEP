@@ -125,6 +125,7 @@ function apUI() {
   let n = prefs.N; if (!list.includes(n)) n = list.includes(8) ? 8 : list[0];
   $('gN').innerHTML = opts(list, v => 'f/' + nf(v, v % 1 ? 1 : 0), n);
   $('gFv').textContent = f + ' mm (≈' + Math.round(f * crop(cam())) + ' mm eq.)';
+  setTimeout(() => { try { gearChipUI(); } catch (e) {} }, 0);
 }
 $('gCam').addEventListener('change', () => { prefs.cam = $('gCam').value; savePrefs(); refresh(); });
 $('gLens').addEventListener('change', () => { prefs.lens = $('gLens').value; prefs.f = null; savePrefs(); refresh(); });
@@ -688,7 +689,7 @@ function drawEquipo() {
     ? `<p class="cap">Busca en OpenStreetMap torres, iglesias, faros y cimas con altura conocida (15 km; cimas hasta 30 km).</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p><ul>${ovRes.map((o, i) => `<li><span>${esc(o.name)}<small>${o.shape === 'pico' ? 'Cima a ' + Math.round(o.elev) + ' m' : Math.round(o.h) + ' m de altura'} · a ${nf(o.km)} km</small></span><div><button type="button" class="sm" data-ovp="${i}">Planificar</button><button type="button" class="sm alt" data-ov="${i}">Guardar</button></div></li>`).join('')}</ul>`
     : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
   const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
-  $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div>${k === 'subj' ? `<button type="button" class="sm" data-pl="${esc(it.id)}">Planificar</button><button type="button" class="sm alt" data-mp="${esc(it.id)}">Mapa</button>` : k === 'place' ? `<button type="button" class="sm${it.id === prefs.place ? ' alt' : ''}" data-up="${esc(it.id)}">${it.id === prefs.place ? 'En uso' : 'Usar'}</button>` : ''}<button type="button" class="sm alt" data-ed="${esc(it.id)}" data-k="${k}">Editar</button><button type="button" class="sm alt" data-del="${esc(it.id)}" data-k="${k}">Borrar</button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
+  $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div>${k === 'subj' ? `<button type="button" class="tb sm" data-pl="${esc(it.id)}" data-ic="plan" data-l="Planificar"></button><button type="button" class="tb sm" data-mp="${esc(it.id)}" data-ic="map" data-l="Mapa"></button>` : k === 'place' ? `<button type="button" class="tb sm" data-up="${esc(it.id)}" data-ic="${it.id === prefs.place ? 'check' : 'home'}" data-l="${it.id === prefs.place ? 'En uso' : 'Usar'}"></button>` : ''}<button type="button" class="tb sm" data-ed="${esc(it.id)}" data-k="${k}" data-ic="edit" aria-label="Editar"></button><button type="button" class="tb sm" data-del="${esc(it.id)}" data-k="${k}" data-ic="trash" aria-label="Borrar"></button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
 }
 function openEd(kind, it) {
   editing = {kind, id: it ? it.id : 'u-' + Date.now().toString(36)};
@@ -891,8 +892,8 @@ function renderCal() {
     const ds = e.d.toLocaleDateString('sv-SE', {timeZone: p.tz});
     const pl = calPlan(e, p);
     html += `<article class="ce c-${e.cat}${e.dim ? ' dim' : ''}"><div class="cd"><b>${e.d.toLocaleDateString('es-ES', {timeZone: p.tz, day: 'numeric'})}</b><small>${e.d.toLocaleDateString('es-ES', {timeZone: p.tz, weekday: 'short'})} · ${T(e.d)}</small></div><div><h4>${e.title}</h4><p>${e.det}</p><div class="acts">`
-      + `<button type="button" data-plan="${e.i}">Planificar</button>`
-      + `<button type="button" class="alt" data-efem="${ds}">Ver el día</button><a class="btn alt" href="${esc(gcal(pl))}" target="_blank" rel="noopener">Google Calendar</a><button type="button" class="alt" data-save="${e.i}">Guardar</button></div></div></article>`;
+      + `<button type="button" class="tb sm" data-plan="${e.i}" data-ic="plan" data-l="Planificar"></button>`
+      + `<button type="button" class="tb sm" data-efem="${ds}" data-ic="sky" data-l="Día"></button><a class="tb sm" href="${esc(gcal(pl))}" target="_blank" rel="noopener" data-ic="cal" data-l="Calendar"></a><button type="button" class="tb sm" data-save="${e.i}" data-ic="save" data-l="Guardar"></button></div></div></article>`;
   }
   $('calList').innerHTML = html || '<p class="cap">Nada que mostrar con estos filtros.</p>';
 }
@@ -960,18 +961,21 @@ for (const id of ['fTl', 'fHg']) { $(id).addEventListener('input', drawTl); $(id
 /* ================= PLANES ================= */
 function drawPlanes() {
   const now = Date.now(), ps = items('plan').sort((x, y) => new Date(x.t) - new Date(y.t));
+  const tb = (ic, l, attr) => `<button type="button" class="tb sm" ${attr} data-ic="${ic}" data-l="${l}"></button>`, ta = (ic, l, href) => `<a class="tb sm" href="${esc(href)}" target="_blank" rel="noopener" data-ic="${ic}" data-l="${l}"></a>`;
   $('plList').innerHTML = ps.map(p => {
-    const tz = p.tz || 'Europe/Madrid', d = new Date(p.t), past = d.getTime() < now - 36e5;
+    const tz = p.tz || 'Europe/Madrid', d = new Date(p.t), past = d.getTime() < now - 36e5, id = esc(p.id);
     return `<article class="pl${past ? ' past' : ''}"><h4>${esc(p.title)}</h4><p><b>${df(tz)(d)} · ${tf(tz)(d)}</b>${past ? ' · pasado' : ''}<br>${esc(p.note || '')}</p><div class="acts">`
-      + (p.type === 'luna' ? `<button type="button" data-open="${esc(p.id)}">Abrir en el planificador</button><button type="button" class="alt" data-kml="${esc(p.id)}">Google Earth (.kml)</button>` : '')
-      + `<a class="btn alt" href="${esc(gcal(p))}" target="_blank" rel="noopener">Google Calendar</a><button type="button" class="alt" data-ics="${esc(p.id)}">Archivo de calendario (.ics)</button>`
-      + (p.lat != null ? `<a class="btn alt" href="https://www.google.com/maps/search/?api=1&query=${+p.lat},${+p.lon}" target="_blank" rel="noopener">Maps</a>` : '')
-      + `<button type="button" class="alt" data-pdel="${esc(p.id)}">Borrar</button></div></article>`;
-  }).join('') || '<p class="big">Aún no tienes planes. Guarda uno desde Luna o desde el Calendario.</p>';
+      + tb('open', 'Abrir', `data-open="${id}"`) + tb('link', 'Enlace', `data-lnk="${id}"`) + ta('cal', 'Calendar', gcal(p)) + tb('dl', '.ics', `data-ics="${id}"`)
+      + (p.luna && p.luna.az != null ? tb('earth', 'Earth', `data-kml="${id}"`) : '')
+      + (p.lat != null ? ta('pin', 'Maps', `https://www.google.com/maps/search/?api=1&query=${+p.lat},${+p.lon}`) : '')
+      + tb('trash', 'Borrar', `data-pdel="${id}"`) + `</div></article>`;
+  }).join('') || '<p class="cap">Aún no tienes planes. Guárdalos con el botón Guardar del mapa, desde el Plan o desde el Calendario.</p>';
 }
 $('plList').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
-  const id = b.dataset.open || b.dataset.kml || b.dataset.ics || b.dataset.pdel, p = items('plan').find(x => x.id === id); if (!p) return;
+  const id = b.dataset.open || b.dataset.kml || b.dataset.ics || b.dataset.pdel || b.dataset.lnk, p = items('plan').find(x => x.id === id); if (!p) return;
+  if (b.dataset.lnk) { $('plMsg').textContent = await shareLink(planLink(p), p.title); return; }
+  if (b.dataset.open && p.type !== 'luna') { openPlan(p); return; }
   if (b.dataset.open) {
     const l = p.luna; prefs.subj = l.subj === '' ? '' : items('subj').find(s => s.id === l.subj) ? l.subj : prefs.subj;
     $('lAlt').value = l.alt; $('lEnc').value = l.enc; $('lDesn').value = l.desn;
@@ -982,7 +986,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.9';
+const VER = '5.0';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1147,7 +1151,7 @@ async function raCamOn() {
     addEventListener('deviceorientationabsolute', onOri); addEventListener('deviceorientation', onOri);
     RA.cam = true; document.querySelector('.rawrap').classList.add('cam');
     for (const el of document.querySelectorAll('.camonly')) el.hidden = false; $('raZl').hidden = true;
-    $('raCam').textContent = 'Volver al panorama';
+    setTb('raCam', 'sky', 'Panorama');
     $('raMsg').textContent = 'Apunta con el móvil. Si la luna o el sol no coinciden con su marca, ajusta el campo de visión y la corrección de brújula. Aléjate de objetos metálicos.';
     setTimeout(() => { if (!RA.ori) $('raMsg').textContent = 'La cámara funciona, pero el navegador no da la brújula del móvil: la superposición no se puede orientar.'; }, 2500);
     raLoop();
@@ -1160,7 +1164,7 @@ function raCamOff() {
   if (RA.stream) for (const t of RA.stream.getTracks()) t.stop();
   RA.stream = null; RA.cam = false; RA.ori = null; $('raVid').hidden = true; document.querySelector('.rawrap').classList.remove('cam');
   removeEventListener('deviceorientationabsolute', onOri); removeEventListener('deviceorientation', onOri);
-  for (const el of document.querySelectorAll('.camonly')) el.hidden = true; $('raZl').hidden = false; $('raCam').textContent = 'Usar cámara y brújula';
+  for (const el of document.querySelectorAll('.camonly')) el.hidden = true; $('raZl').hidden = false; setTb('raCam', 'camera', 'Cámara');
 }
 $('raCam').addEventListener('click', () => { if (RA.cam) { raCamOff(); raDraw(); } else raCamOn(); });
 for (const id of ['fRa', 'fRa0']) { $(id).addEventListener('input', () => { if (id === 'fRa0') { $('eFecha').value = $('raFecha').value; RA.key = ''; } raDraw(); }); }
@@ -1191,53 +1195,122 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   } catch (e) {}
 }
 
-/* ================= MAPA ================= */
-const MP = {map: null, me: null, lay: null, errs: 0, ok: 0, play: null, base: null};
+/* ================= MAPA PRINCIPAL (v5) ================= */
+const MP = {map: null, me: null, lay: null, errs: 0, ok: 0, play: null, bases: null, ref: null, tk: {}};
+function L5() { prefs.L = Object.assign({sun: true, moon: true, mw: true, met: true, ecl: true, tw: true, sh: false, shH: 100, tool: 'none', base: 'Mapa'}, prefs.L || {}); return prefs.L; }
 function mapTz() { const p = MP.me ? MP.me.getLatLng() : null; return p ? zoneFor({lat: p.lat, lon: p.lng}) : place().tz; }
 function mapInit() {
   if (MP.map || !window.L) return !!MP.map;
   const p = place();
-  MP.map = L.map('map', {zoomControl: true}).setView([p.lat, p.lon], 12);
-  const bases = {
+  MP.map = L.map('map', {zoomControl: false}).setView([p.lat, p.lon], 13);
+  MP.bases = {
     'Mapa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}),
-    'Satélite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics'}),
-    'Relieve': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom: 17, attribution: '© OpenTopoMap (CC-BY-SA)'})};
-  bases['Mapa'].addTo(MP.map); L.control.layers(bases, null, {position: 'topright'}).addTo(MP.map);
-  for (const b of Object.values(bases)) { b.on('tileerror', () => { MP.errs++; tileNote(); }); b.on('tileload', () => { MP.ok++; tileNote(); }); }
+    'Satélite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar'}),
+    'Relieve': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom: 17, attribution: '© OpenTopoMap'})};
+  MP.ref = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19});
+  for (const b of Object.values(MP.bases)) { b.on('tileerror', () => { MP.errs++; tileNote(); }); b.on('tileload', () => { MP.ok++; tileNote(); }); }
+  setBase(L5().base, true);
   MP.lay = L.layerGroup().addTo(MP.map);
-  MP.me = L.marker([p.lat, p.lon], {draggable: true, icon: L.divIcon({className: 'pin me', iconSize: [24, 24], iconAnchor: [12, 12]}), title: 'Tu posición (arrástrala)'}).addTo(MP.map);
+  MP.me = L.marker([p.lat, p.lon], {draggable: true, zIndexOffset: 1000, icon: L.divIcon({className: 'pin me', iconSize: [26, 26], iconAnchor: [13, 13]}), title: 'Tu punto de disparo (arrástralo)'}).addTo(MP.map);
   MP.me.on('drag', () => { MP.moved = true; mapDraw(); });
   MP.map.on('click', e => { if (MP.mode === 'sub') setMapSubj(e.latlng); else { MP.moved = true; MP.me.setLatLng(e.latlng); mapDraw(); } });
   MP.map.on('zoomend', mapDraw);
+  MP.map.on('moveend', () => { if (!MP.moving) mapDraw(); });
   return true;
+}
+function setBase(n, quiet) {
+  if (!MP.map) return;
+  for (const b of Object.values(MP.bases)) MP.map.removeLayer(b);
+  MP.map.removeLayer(MP.ref);
+  (n === 'Híbrido' ? MP.bases['Satélite'] : MP.bases[n] || MP.bases['Mapa']).addTo(MP.map);
+  if (n === 'Híbrido') MP.ref.addTo(MP.map);
+  L5().base = n; if (!quiet) savePrefs();
+  for (const b of $('lyBase').children) b.classList.toggle('on', b.dataset.b === n);
 }
 function tileNote() {
   const st = MP.ok ? 'ok' : MP.errs > 2 ? 'ko' : ''; if (st === MP.tst) return; MP.tst = st;
-  $('mNote').textContent = MP.ok ? 'Toca el mapa o arrastra el punto violeta para cambiar tu posición. Toca un punto de interés para elegirlo como sujeto.'
-    : MP.errs > 2 ? 'Aquí no se carga el mapa de fondo (dentro de Claude están bloqueados los mapas externos); con PEP abierto como web lo verás con calles, satélite o relieve. Las líneas, tus lugares y tus puntos de interés sí funcionan.' : '';
+  if (st === 'ko') toast('Aquí no se carga el mapa de fondo (dentro de Claude están bloqueados los mapas externos). En la app instalada lo verás.', 8000);
 }
+let toastT = null;
+function toast(t, ms = 4000) { $('mNote').textContent = t; clearTimeout(toastT); if (ms) toastT = setTimeout(() => { $('mNote').textContent = ''; }, ms); }
 function mapTime() {
   const tz = mapTz(), ds = $('mFecha').value || new Date().toLocaleDateString('sv-SE', {timeZone: tz});
-  const t0 = midnight(ds, tz); return {t0, d: new Date(t0.getTime() + +$('mT').value * 6e4), tz};
+  const t0 = midnight(ds, tz); return {t0, d: new Date(t0.getTime() + +$('mT').value * 6e4), tz, ds};
+}
+function dayTracks(ll, t0) {
+  const k = ll.lat.toFixed(3) + ',' + ll.lng.toFixed(3) + '|' + t0.getTime();
+  if (MP.tk.k === k) return MP.tk;
+  const o = new A.Observer(ll.lat, ll.lng, 30), sun = [], moon = [], mw = [];
+  for (let m = 0; m <= 1440; m += 10) {
+    const d = new Date(t0.getTime() + m * 6e4), g = A.Horizon(d, o, 17.761, -29.008, 'normal');
+    sun.push({m, ...hor('Sun', d, o)}); moon.push({m, ...hor('Moon', d, o)}); mw.push({m, alt: g.altitude, az: g.azimuth});
+  }
+  const sa = (dir, a) => { const r = A.SearchAltitude('Sun', o, dir, t0, 1, a); return r && r.date < new Date(t0.getTime() + 864e5) ? r.date : null; };
+  const rs = (b, dir) => { const r = A.SearchRiseSet(b, o, dir, t0, 1); return r && r.date < new Date(t0.getTime() + 864e5) ? r.date : null; };
+  const tw = {sr: rs('Sun', 1), ss: rs('Sun', -1), mr: rs('Moon', 1), ms: rs('Moon', -1)};
+  for (const a of [-18, -12, -6, -4, 6]) { tw['r' + a] = sa(1, a); tw['s' + a] = sa(-1, a); }
+  MP.tk = {k, o, sun, moon, mw, tw};
+  return MP.tk;
 }
 function mapDraw() {
   if (!MP.map || cur !== 'mapa') return;
-  const ll = MP.me.getLatLng(), o = new A.Observer(ll.lat, ll.lng, 30), {t0, d, tz} = mapTime(), T = tf(tz);
-  const b = MP.map.getBounds(), R = Math.max(300, MP.map.distance(b.getNorthWest(), b.getSouthEast()) * 0.42);
-  const end = (az, k = 1) => { const [la, lo] = dest(ll.lat, ll.lng, az, R * k); return [la, lo]; };
+  const Ls = L5(), ll = MP.me.getLatLng(), {t0, d, tz} = mapTime(), T = tf(tz), TK = dayTracks(ll, t0), o = TK.o;
+  const sz = MP.map.getSize(), pc = MP.map.latLngToContainerPoint(ll), Rpx = Math.max(60, Math.min(sz.x, sz.y) * 0.4);
+  const bb = MP.map.getBounds(), R = Math.max(300, MP.map.distance(bb.getNorthWest(), bb.getSouthEast()) * 0.55);
+  const end = (az, k = 1) => dest(ll.lat, ll.lng, az, R * k);
   MP.lay.clearLayers();
   const line = (az, col, w, dash, k, tip) => L.polyline([[ll.lat, ll.lng], end(az, k)], {color: col, weight: w, dashArray: dash, opacity: .95, interactive: !!tip}).bindTooltip(tip || '', {sticky: true}).addTo(MP.lay);
-  const rs = (body, dir) => { const r = A.SearchRiseSet(body, o, dir, t0, 1); return r && r.date < new Date(t0.getTime() + 864e5) ? r.date : null; };
-  const sun = hor('Sun', d, o), moon = hor('Moon', d, o), g = A.Horizon(d, o, 17.761, -29.008, 'normal');
-  const il = A.Illumination('Moon', d).phase_fraction;
-  for (const [body, dir, col, nm] of [['Sun', 1, '#ffd27a', 'Salida del sol'], ['Sun', -1, '#ff9f43', 'Puesta del sol'], ['Moon', 1, '#9fd8ff', 'Salida de la luna'], ['Moon', -1, '#6f8fbf', 'Puesta de la luna']]) {
-    const t = rs(body, dir); if (t) { const h = hor(body, t, o); line(h.az, col, 3, null, 1, `${nm}: ${T(t)} · ${Math.round(h.az)}°`); }
+  const polar = (az, alt) => { const r = Rpx * (1 - Math.max(-6, alt) / 90); return MP.map.containerPointToLatLng([pc.x + Math.sin(rad(az)) * r, pc.y - Math.cos(rad(az)) * r]); };
+  const sun = hor('Sun', d, o), moon = hor('Moon', d, o), g = A.Horizon(d, o, 17.761, -29.008, 'normal'), il = A.Illumination('Moon', d).phase_fraction;
+  if (Ls.sun || Ls.moon || Ls.mw) for (const a of [0, 30, 60]) { const pts = []; for (let z = 0; z <= 360; z += 5) pts.push(polar(z, a)); L.polyline(pts, {color: '#fff', weight: a ? 1 : 1.5, opacity: a ? .22 : .45, interactive: false}).addTo(MP.lay); }
+  const arc = (pts, col, dash, ok = p => p.alt > 0, labels = true) => {
+    let seg = [];
+    const flush = () => { if (seg.length > 1) L.polyline(seg, {color: col, weight: 3, opacity: .95, dashArray: dash, interactive: false}).addTo(MP.lay); seg = []; };
+    for (const p of pts) { if (ok(p)) seg.push(polar(p.az, p.alt)); else flush(); }
+    flush();
+    if (labels) for (const p of pts) if (p.m % 60 === 0 && p.m < 1440 && ok(p)) {
+      const q = polar(p.az, p.alt);
+      L.circleMarker(q, {radius: 3.5, color: col, weight: 1, fillColor: col, fillOpacity: 1, interactive: false}).addTo(MP.lay);
+      L.marker(q, {interactive: false, icon: L.divIcon({className: 'hl', html: String(p.m / 60), iconSize: [22, 14], iconAnchor: [-4, 16]})}).addTo(MP.lay);
+    }
+  };
+  const tw = TK.tw;
+  if (Ls.sun) {
+    for (const [t, col, nm] of [[tw.sr, '#ffd27a', 'Salida del sol'], [tw.ss, '#ff9f43', 'Puesta del sol']]) if (t) { const h = hor('Sun', t, o); line(h.az, col, 3, null, 1, `${nm}: ${T(t)} · ${Math.round(h.az)}°`); }
+    arc(TK.sun, '#ffd27a');
+    if (sun.alt > -6) line(sun.az, '#ffd27a', 7, null, 0.85, `Sol a las ${T(d)}: ${nf(sun.alt)}°`);
   }
-  if (sun.alt > -6) line(sun.az, '#ffd27a', 7, null, 0.8, `Sol a las ${T(d)}: ${nf(sun.alt)}°`);
-  if (moon.alt > 0) line(moon.az, '#f4efe0', 6, null, 0.8, `Luna a las ${T(d)}: ${nf(moon.alt)}° · ${Math.round(il * 100)} %`);
-  if (g.altitude > 0 && sun.alt < -12) line(g.azimuth, '#b48cff', 5, '8 6', 0.7, `Núcleo de la Vía Láctea: ${nf(g.altitude)}°`);
-  // puntos de interés y sujeto
+  if (Ls.moon) {
+    for (const [t, col, nm] of [[tw.mr, '#9fd8ff', 'Salida de la luna'], [tw.ms, '#6f8fbf', 'Puesta de la luna']]) if (t) { const h = hor('Moon', t, o); line(h.az, col, 3, null, 1, `${nm}: ${T(t)} · ${Math.round(h.az)}°`); }
+    arc(TK.moon, '#e9eefb');
+    if (moon.alt > 0) line(moon.az, '#f4efe0', 6, null, 0.85, `Luna a las ${T(d)}: ${nf(moon.alt)}° · ${Math.round(il * 100)} %`);
+  }
+  if (Ls.mw) {
+    arc(TK.mw, '#b48cff', '6 6', p => p.alt > 0 && TK.sun[p.m / 10].alt < -12, false);
+    if (g.altitude > 0 && sun.alt < -12) line(g.azimuth, '#b48cff', 5, '8 6', 0.75, `Núcleo de la Vía Láctea: ${nf(g.altitude)}°`);
+  }
+  let evTxt = '';
+  if (Ls.met || Ls.ecl) {
+    const evs = plnEvents(), day = 864e5;
+    if (Ls.met) { const e = evs.find(x => x.cat === 'meteoros' && Math.abs(x.peak - d) < 2.5 * day); if (e) { const h = A.Horizon(d, o, e.ra / 15, e.dec, 'normal'); if (h.altitude > 0) line(h.azimuth, '#7fd4ff', 4, '3 6', 0.7, `${e.title}: radiante a ${Math.round(h.altitude)}°`); evTxt += `${e.title} (máximo ${df(tz)(e.peak)}). `; } }
+    if (Ls.ecl) { const ds = d.toLocaleDateString('sv-SE', {timeZone: tz}); const e = evs.find(x => x.cat === 'eclipse' && x.d.toLocaleDateString('sv-SE', {timeZone: tz}) === ds); if (e) { const h = hor(e.body, e.d, o); line(h.az, '#FC3C4B', 5, '10 5', 0.9, `${e.title}: máximo a las ${T(e.d)}, ${Math.round(h.alt)}° de altura`); evTxt += `${e.title} a las ${T(e.d)}. `; } }
+  }
+  if (Ls.sh && sun.alt > 0.3) { const len = Math.min(20000, Ls.shH / Math.tan(rad(sun.alt))); L.polyline([[ll.lat, ll.lng], dest(ll.lat, ll.lng, (sun.az + 180) % 360, len)], {color: '#0b0c14', weight: 6, opacity: .8, interactive: true}).bindTooltip(`Sombra de ${Ls.shH} m: ${fmtD(len)}`, {sticky: true}).addTo(MP.lay); }
   const s = subj();
+  // herramienta: campo de visión / profundidad de campo
+  if (Ls.tool !== 'none') {
+    const c = cam(), f = focal(), hf = 2 * deg(Math.atan(c.sw / 2 / f));
+    const aim = s ? bearing(ll.lat, ll.lng, s.lat, s.lon) : moon.alt > 0 ? moon.az : sun.az;
+    const D = s ? hav(ll.lat, ll.lng, s.lat, s.lon) * 1000 : R * 0.8, Lm = s ? D * 1.25 : R * 0.9;
+    const fan = (r1, r2) => { const pts = []; for (let k2 = 0; k2 <= 16; k2++) pts.push(dest(ll.lat, ll.lng, aim - hf / 2 + hf * k2 / 16, r2)); for (let k2 = 16; k2 >= 0; k2--) pts.push(r1 > 0 ? dest(ll.lat, ll.lng, aim - hf / 2 + hf * k2 / 16, r1) : [ll.lat, ll.lng]); return pts; };
+    L.polygon(fan(0, Lm), {color: '#A883F2', weight: 1.5, fillColor: '#8952EB', fillOpacity: .14, interactive: true}).bindTooltip(`Campo de visión: ${nf(hf)}° con ${f} mm`, {sticky: true}).addTo(MP.lay);
+    if (Ls.tool === 'pdc') {
+      const fd = s ? D : dof(f, ap(), c.coc, 1).H * 1000, q = dof(f, ap(), c.coc, fd / 1000), n2 = q.n * 1000, f2 = isFinite(q.f) ? Math.min(q.f * 1000, Lm) : Lm;
+      L.polygon(fan(n2, f2), {color: '#42CFFC', weight: 1, fillColor: '#42CFFC', fillOpacity: .3, interactive: true}).bindTooltip(`Nítido de ${fmtD(q.n)} a ${fmtD(q.f)} (enfoque a ${fmtD(fd / 1000)}, f/${ap()})`, {sticky: true}).addTo(MP.lay);
+      L.polyline(fan(fd, fd).slice(0, 17), {color: '#fff', weight: 2, dashArray: '4 4', interactive: false}).addTo(MP.lay);
+    }
+  }
+  // puntos de interés y lugares
   for (const q of items('subj')) {
     const isS = s && q.id === s.id, mine = q.id === 'u-mapsubj';
     const m = L.marker([q.lat, q.lon], {draggable: mine, icon: L.divIcon({className: 'pin sub' + (isS ? ' on' : '') + (mine ? ' mapsub' : ''), iconSize: isS ? [20, 20] : [12, 12], iconAnchor: isS ? [10, 10] : [6, 6]}), title: q.name}).addTo(MP.lay);
@@ -1246,45 +1319,104 @@ function mapDraw() {
     m.on('click', () => { prefs.subj = q.id; savePrefs(); lunaUI(); mapDraw(); });
   }
   for (const q of items('place')) L.circleMarker([q.lat, q.lon], {radius: 4, color: '#A9ADCF', weight: 1, fillOpacity: .6}).bindTooltip(esc(q.name)).addTo(MP.lay);
-  const set = (i, v) => { $(i).textContent = v; };
-  $('mTv').textContent = df(tz)(d) + ' · ' + T(d) + ' · ' + luz(sun.alt).toLowerCase();
-  set('mSun', `${Math.round(sun.az)}° · ${nf(sun.alt)}°`);
-  set('mMoon', moon.alt > -1 ? `${Math.round(moon.az)}° · ${nf(moon.alt)}° · ${Math.round(il * 100)} %` : `Bajo el horizonte · ${Math.round(il * 100)} %`);
-  set('mCore', g.altitude > 0 ? `${Math.round(g.azimuth)}° · ${nf(g.altitude)}°` + (sun.alt < -18 ? '' : ' (cielo claro)') : 'Bajo el horizonte');
+  // paneles
+  const set = (i, v) => { $(i).textContent = v; }, rng = (a, b) => a && b ? `${T(a)}–${T(b)}` : '–';
+  $('mTv').textContent = T(d);
+  $('mDay').textContent = d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short'});
+  $('pTw').innerHTML = [['Civil', rng(tw['r-6'], tw.sr), rng(tw.ss, tw['s-6'])], ['Náutico', rng(tw['r-12'], tw['r-6']), rng(tw['s-6'], tw['s-12'])], ['Astronómico', rng(tw['r-18'], tw['r-12']), rng(tw['s-12'], tw['s-18'])], ['Hora dorada', rng(tw['r-4'], tw.r6), rng(tw.s6, tw['s-4'])], ['Hora azul', rng(tw['r-6'], tw['r-4']), rng(tw['s-4'], tw['s-6'])]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('') + `<tr><td>Ahora</td><td colspan="2">${luz(sun.alt)}</td></tr>`;
+  const azS = t => t ? ` (${Math.round(hor('Sun', t, o).az)}°)` : '', azM = t => t ? ` (${Math.round(hor('Moon', t, o).az)}°)` : '';
+  set('mSun', `Azimut ${Math.round(sun.az)}° · altura ${nf(sun.alt)}°`);
+  set('pSunRS', `Sale ${tw.sr ? T(tw.sr) + azS(tw.sr) : '–'} · se pone ${tw.ss ? T(tw.ss) + azS(tw.ss) : '–'}`);
   set('mShadow', sun.alt > 0.5 ? fmtD(1 / Math.tan(rad(sun.alt))) : '–');
+  set('mMoon', (moon.alt > -1 ? `Azimut ${Math.round(moon.az)}° · altura ${nf(moon.alt)}°` : 'Bajo el horizonte') + ` · ${Math.round(il * 100)} %`);
+  set('pMoonRS', `${phaseName(A.MoonPhase(d))} · sale ${tw.mr ? T(tw.mr) + azM(tw.mr) : '–'} · se pone ${tw.ms ? T(tw.ms) + azM(tw.ms) : '–'}` + (evTxt ? ' · ' + evTxt : ''));
+  const mx = TK.mw.filter(p => TK.sun[p.m / 10].alt < -18).reduce((a, p) => p.alt > a.alt ? p : a, {alt: -90});
+  set('mCore', g.altitude > 0 ? `Azimut ${Math.round(g.azimuth)}° · altura ${nf(g.altitude)}°` + (sun.alt < -18 ? '' : ' (cielo claro)') : 'Centro galáctico bajo el horizonte');
+  set('pMw', mx.alt > 0 ? `Máxima altura de noche: ${Math.round(mx.alt)}° hacia las ${T(new Date(t0.getTime() + mx.m * 6e4))}` : 'Esta noche no sube con cielo oscuro');
   mapAlt(ll, s);
   if (s) {
     const km = hav(ll.lat, ll.lng, s.lat, s.lon), bz = bearing(ll.lat, ll.lng, s.lat, s.lon);
     const H = s.h + (+$('lDesn').value || 0), ang = deg(Math.atan(H / (km * 1000))) - deg(km * 1000 * 0.87 / (2 * 6371000));
-    L.polyline([[ll.lat, ll.lng], [s.lat, s.lon]], {color: '#42CFFC', weight: 3, dashArray: '2 6'}).addTo(MP.lay);
+    L.polyline([[ll.lat, ll.lng], [s.lat, s.lon]], {color: '#42CFFC', weight: 3, dashArray: '2 6', interactive: false}).addTo(MP.lay);
     set('mSub', `${nf(km)} km · ${Math.round(bz)}° · ${nf(ang)}° de alto`);
-    const dm = Math.abs(((moon.az - bz + 540) % 360) - 180), dsn = Math.abs(((sun.az - bz + 540) % 360) - 180);
-    $('mSubL').textContent = s.name.split(' (')[0] + (moon.alt > 0 && dm < 3 ? ' · ¡luna casi alineada!' : sun.alt > -1 && dsn < 3 ? ' · ¡sol casi alineado!' : '');
-  } else { set('mSub', 'Toca uno en el mapa'); $('mSubL').textContent = 'Sujeto'; }
+    const dmn = Math.abs(((moon.az - bz + 540) % 360) - 180), dsn = Math.abs(((sun.az - bz + 540) % 360) - 180);
+    $('mSubL').textContent = s.name.split(' (')[0] + (moon.alt > 0 && dmn < 3 ? ' · ¡luna casi alineada!' : sun.alt > -1 && dsn < 3 ? ' · ¡sol casi alineado!' : '');
+  } else { set('mSub', 'Ninguno elegido'); $('mSubL').textContent = 'Toca un punto o usa el modo sujeto'; }
+  drawChart(TK, d, t0, tz);
+}
+function drawChart(TK, d, t0, tz) {
+  const el = $('mChart'), H = 86, W = fitW('mChart', H), x = m => m / 1440 * W, y = a => H / 2 - 4 - a / 90 * (H / 2 - 8), Ls = L5();
+  let s = '';
+  if (Ls.tw) for (let i = 0; i < TK.sun.length - 1; i++) s += `<rect x="${x(TK.sun[i].m).toFixed(1)}" y="0" width="${(x(10) + .6).toFixed(1)}" height="${H - 14}" fill="${luzC(TK.sun[i].alt)}"/>`;
+  else s += `<rect width="${W}" height="${H - 14}" fill="#1d2147"/>`;
+  s += `<line x1="0" y1="${y(0)}" x2="${W}" y2="${y(0)}" stroke="#fff" stroke-opacity=".5"/>`;
+  const path = (arr, col, dash, ok = () => true) => { let p = '', pen = false; for (const q of arr) { if (!ok(q)) { pen = false; continue; } p += (pen ? 'L' : 'M') + x(q.m).toFixed(1) + ',' + y(q.alt).toFixed(1); pen = true; } return `<path d="${p}" fill="none" stroke="${col}" stroke-width="2.2"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`; };
+  if (Ls.mw) s += path(TK.mw, '#b48cff', '4 4', q => TK.sun[q.m / 10].alt < -12);
+  if (Ls.moon) s += path(TK.moon, '#e9eefb');
+  if (Ls.sun) s += path(TK.sun, '#ffd27a');
+  for (let hh = 0; hh <= 24; hh += 3) s += `<text x="${Math.min(W - 10, Math.max(8, x(hh * 60)))}" y="${H - 2}" fill="#A9ADCF" font-size="11" font-family="${FONT}" text-anchor="middle">${hh}</text>`;
+  const m = +$('mT').value, cx = x(m);
+  const at = arr => { const i = Math.min(arr.length - 2, Math.floor(m / 10)), f = (m - arr[i].m) / 10; return arr[i].alt * (1 - f) + arr[i + 1].alt * f; };
+  s += `<line x1="${cx}" y1="0" x2="${cx}" y2="${H - 14}" stroke="#fff" stroke-width="2"/>`;
+  if (Ls.sun) s += `<circle cx="${cx}" cy="${y(at(TK.sun))}" r="5" fill="#ffd27a" stroke="#14152a"/>`;
+  if (Ls.moon) s += `<circle cx="${cx}" cy="${y(at(TK.moon))}" r="5" fill="#e9eefb" stroke="#14152a"/>`;
+  el.innerHTML = s;
 }
 function drawMapa() {
   setTimeout(mapModeUI, 0);
   if (!$('mFecha').value) { const tz = place().tz; $('mFecha').value = new Date().toLocaleDateString('sv-SE', {timeZone: tz}); const n = new Date(); $('mT').value = Math.round((n - midnight($('mFecha').value, tz)) / 6e4); }
-  if (!mapInit()) { $('mNote').textContent = 'No se pudo cargar el mapa.'; return; }
-  setTimeout(() => { MP.map.invalidateSize(); mapDraw(); }, 50);
+  if (!mapInit()) { toast('No se pudo cargar el mapa.'); return; }
+  setTimeout(() => { MP.map.invalidateSize(); mapDraw(); }, 60);
 }
 $('fMap').addEventListener('input', mapDraw);
+$('fMap').addEventListener('change', mapDraw);
+(() => {
+  const ch = $('mChart'); let drag = false, raf = 0;
+  const setX = e => { const r = ch.getBoundingClientRect(); $('mT').value = Math.max(0, Math.min(1439, Math.round((e.clientX - r.left) / r.width * 1440))); if (!raf) raf = requestAnimationFrame(() => { raf = 0; mapDraw(); }); };
+  ch.addEventListener('pointerdown', e => { drag = true; ch.setPointerCapture(e.pointerId); setX(e); });
+  ch.addEventListener('pointermove', e => { if (drag) setX(e); });
+  ch.addEventListener('pointerup', () => { drag = false; });
+})();
+const shiftDay = k => { const tz = mapTz(), d0 = midnight($('mFecha').value, tz); $('mFecha').value = new Date(d0.getTime() + (k * 24 + 12) * 36e5).toLocaleDateString('sv-SE', {timeZone: tz}); mapDraw(); };
+$('mPrev').addEventListener('click', () => shiftDay(-1));
+$('mDay').addEventListener('click', () => { const i = $('mFecha'); try { i.showPicker(); } catch (e) { i.focus(); i.click(); } });
+$('mNext').addEventListener('click', () => shiftDay(1));
 $('mNow').addEventListener('click', () => { const tz = mapTz(), n = new Date(); $('mFecha').value = n.toLocaleDateString('sv-SE', {timeZone: tz}); $('mT').value = Math.round((n - midnight($('mFecha').value, tz)) / 6e4); mapDraw(); });
-$('mPlace').addEventListener('click', () => { const p = place(); MP.me.setLatLng([p.lat, p.lon]); MP.map.setView([p.lat, p.lon], 12); mapDraw(); });
+$('mPlace').addEventListener('click', () => { const p = place(); MP.me.setLatLng([p.lat, p.lon]); MP.map.setView([p.lat, p.lon], 13); mapDraw(); });
 $('mPlan').addEventListener('click', () => {
-  if (!lastLuna) { $('mNote').textContent = 'Primero calcula un plan en la pestaña Plan.'; return; }
+  if (!lastLuna) { toast('Primero calcula un plan en Plan.'); return; }
   const r = lastLuna.res, tz = lastLuna.tz, ds = r.d.toLocaleDateString('sv-SE', {timeZone: tz});
   $('mFecha').value = ds; $('mT').value = Math.round((r.d - midnight(ds, tz)) / 6e4);
-  MP.me.setLatLng([r.la, r.lo]); const s = subj();
-  if (s) MP.map.fitBounds([[r.la, r.lo], [s.lat, s.lon]], {padding: [60, 60], maxZoom: 15}); else MP.map.setView([r.la, r.lo], 13);
+  MP.me.setLatLng([r.la, r.lo]); MP.moved = true; const s = subj();
+  MP.moving = true; if (s) MP.map.fitBounds([[r.la, r.lo], [s.lat, s.lon]], {padding: [70, 70], maxZoom: 16}); else MP.map.setView([r.la, r.lo], 14); MP.moving = false;
   mapDraw();
 });
 $('mPlay').addEventListener('click', () => {
-  if (MP.play) { clearInterval(MP.play); MP.play = null; $('mPlay').textContent = 'Reproducir'; return; }
-  $('mPlay').textContent = 'Pausa';
-  MP.play = setInterval(() => { let v = +$('mT').value + 5; if (v > 1439) v = 0; $('mT').value = v; mapDraw(); if (cur !== 'mapa') { clearInterval(MP.play); MP.play = null; $('mPlay').textContent = 'Reproducir'; } }, 120);
+  const ic = n => { $('mPlay').innerHTML = icon(n); };
+  if (MP.play) { clearInterval(MP.play); MP.play = null; ic('play'); return; }
+  ic('pause');
+  MP.play = setInterval(() => { let v = +$('mT').value + 5; if (v > 1439) v = 0; $('mT').value = v; mapDraw(); if (cur !== 'mapa') { clearInterval(MP.play); MP.play = null; ic('play'); } }, 120);
 });
-$('lMap').addEventListener('click', () => { location.hash = 'mapa'; setTimeout(() => $('mPlan').click(), 120); });
+$('lMap').addEventListener('click', () => { location.hash = 'mapa'; setTimeout(() => $('mPlan').click(), 150); });
+$('mSearchB').addEventListener('click', () => { $('mSearch').hidden = !$('mSearch').hidden; if (!$('mSearch').hidden) $('mQ').focus(); });
+$('mSearchX').addEventListener('click', () => { $('mSearch').hidden = true; });
+$('mLos').addEventListener('click', () => { $('mGeoBox').hidden = false; });
+$('mGeoX').addEventListener('click', () => { $('mGeoBox').hidden = true; });
+$('pnls').addEventListener('scroll', () => { const p = $('pnls'), i = Math.round(p.scrollLeft / (p.firstElementChild.offsetWidth + 8)); [...$('pdots').children].forEach((d, k) => d.classList.toggle('on', k === i)); }, {passive: true});
+$('pdots').innerHTML = [...$('pnls').children].map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
+/* capas */
+const LAYERS = [['sun', '#ffd27a', 'Sol', 'Salida, puesta, trayectoria y posición'], ['moon', '#e9eefb', 'Luna', 'Salida, puesta, trayectoria y posición'], ['mw', '#b48cff', 'Vía Láctea', 'Centro galáctico con cielo oscuro'], ['met', '#7fd4ff', 'Lluvia de meteoros', 'Radiante de la lluvia activa esos días'], ['ecl', '#FC3C4B', 'Eclipse', 'Dirección del máximo si hay eclipse ese día'], ['tw', '#3553b0', 'Crepúsculos', 'Franjas de luz en el gráfico de 24 h'], ['sh', '#0b0c14', 'Sombra', 'Longitud de la sombra de un objeto']];
+function layersUI() {
+  const Ls = L5();
+  $('lyList').innerHTML = LAYERS.map(([k, c, n, dsc]) => `<label class="ly"><i class="sw" style="background:${c}"></i><span>${n}<small>${dsc}</small></span>${k === 'sh' ? `<input type="number" id="lyShH" min="1" step="1" value="${Ls.shH}" aria-label="Altura del objeto en metros">` : ''}<input type="checkbox" data-ly="${k}"${Ls[k] ? ' checked' : ''}></label>`).join('');
+  for (const b of $('lyTool').children) b.classList.toggle('on', b.dataset.t === Ls.tool);
+  for (const b of $('lyBase').children) b.classList.toggle('on', b.dataset.b === Ls.base);
+}
+$('mLayersB').addEventListener('click', () => { layersUI(); $('layers').hidden = false; });
+$('layersX').addEventListener('click', () => { $('layers').hidden = true; });
+$('lyList').addEventListener('change', e => { const k = e.target.dataset.ly; if (k) L5()[k] = e.target.checked; if (e.target.id === 'lyShH') L5().shH = +e.target.value || 100; savePrefs(); mapDraw(); });
+$('lyTool').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; L5().tool = b.dataset.t; savePrefs(); layersUI(); mapDraw(); });
+$('lyBase').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setBase(b.dataset.b); });
 
 /* ================= BUSCADOR DE ALINEACIONES ================= */
 let BUS = {run: 0, res: []};
@@ -1356,7 +1488,7 @@ $('fBus').addEventListener('submit', async e => {
   BUS.res = res; BUS.s = s; BUS.fijo = fijo; BUS.me = me; BUS.body = body;
   $('bMsg').textContent = res.length ? `${res.length} oportunidades ${fijo ? 'desde tu punto del mapa' : 'con su punto de disparo'} para ${s.name}.` : 'No hay ninguna con esas condiciones. Prueba a ampliar fechas, distancia o tipo de luz.';
   const T = tf(tz), Dd = d => d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
-  $('bRes').innerHTML = res.slice(0, 200).map((r, i) => `<article class="pl"><h4>${Dd(r.d)} · ${T(r.d)}</h4><p>${fijo ? `${body === 'Sun' ? 'Sol' : 'Luna'} ${r.off > 0 ? 'sobre' : 'en'} la punta (${r.off >= 0 ? '+' : ''}${nf(r.off)}°), azimut ${nf(r.az)}°` : `${r.dir > 0 ? 'Salida' : 'Puesta'} a ${nf(r.alt)}°, azimut ${nf(r.az)}°, desde ${nf(r.dm / 1000)} km`}${body === 'Moon' ? ` · luna al ${Math.round(r.il * 100)} %` : ''} · ${luz(r.sun).toLowerCase()}</p><div class="acts">${fijo ? `<button type="button" data-bm="${i}">Ver en el mapa</button>` : `<button type="button" data-bp="${i}">Planificar</button><a class="btn alt" href="https://www.google.com/maps/search/?api=1&query=${r.la.toFixed(5)},${r.lo.toFixed(5)}" target="_blank" rel="noopener">Maps</a>`}<button type="button" class="alt" data-bo="${i}">Obstáculos</button><a class="btn alt" href="${esc(svUrl(fijo ? me.lat : r.la, fijo ? me.lon : r.lo, r.az, r.alt))}" target="_blank" rel="noopener">Street View</a><button type="button" class="alt" data-bk="${i}">Google Earth 3D</button></div><p class="cap" data-lr="${i}"></p></article>`).join('') + (res.length && ONLINE ? `<button type="button" class="btn alt" id="bAll">Comprobar obstáculos de los ${Math.min(25, res.length)} primeros</button>` : '');
+  $('bRes').innerHTML = res.slice(0, 200).map((r, i) => `<article class="pl"><h4>${Dd(r.d)} · ${T(r.d)}</h4><p>${fijo ? `${body === 'Sun' ? 'Sol' : 'Luna'} ${r.off > 0 ? 'sobre' : 'en'} la punta (${r.off >= 0 ? '+' : ''}${nf(r.off)}°), azimut ${nf(r.az)}°` : `${r.dir > 0 ? 'Salida' : 'Puesta'} a ${nf(r.alt)}°, azimut ${nf(r.az)}°, desde ${nf(r.dm / 1000)} km`}${body === 'Moon' ? ` · luna al ${Math.round(r.il * 100)} %` : ''} · ${luz(r.sun).toLowerCase()}</p><div class="acts">${fijo ? `<button type="button" class="tb sm" data-bm="${i}" data-ic="map" data-l="Mapa"></button>` : `<button type="button" class="tb sm" data-bp="${i}" data-ic="plan" data-l="Planificar"></button><a class="tb sm" href="https://www.google.com/maps/search/?api=1&query=${r.la.toFixed(5)},${r.lo.toFixed(5)}" target="_blank" rel="noopener" data-ic="pin" data-l="Maps"></a>`}<button type="button" class="tb sm" data-bo="${i}" data-ic="obst" data-l="Obstáculos"></button><a class="tb sm" href="${esc(svUrl(fijo ? me.lat : r.la, fijo ? me.lon : r.lo, r.az, r.alt))}" target="_blank" rel="noopener" data-ic="street" data-l="Street View"></a><button type="button" class="tb sm" data-bk="${i}" data-ic="earth" data-l="Earth 3D"></button></div><p class="cap" data-lr="${i}"></p></article>`).join('') + (res.length && ONLINE ? `<button type="button" class="btn alt" id="bAll">Comprobar obstáculos de los ${Math.min(25, res.length)} primeros</button>` : '');
 });
 $('bRes').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1705,17 +1837,145 @@ async function gpsStart() {
     refresh();
   } catch (e) { if (prefs.place === 'gps' && !prefs.gps) { prefs.place = null; refresh(); } }
 }
-document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => {
-  const sub = prefs.lastSub && prefs.lastSub[a.dataset.g];
-  if (sub && VIEWS[sub] && VIEWS[sub][1] === a.dataset.g) { e.preventDefault(); location.hash = sub; }
-}));
+
+
+/* ================= v5: iconos, menú, enlaces de planes ================= */
+const IC = {
+  back: '<path d="M15 18l-6-6 6-6"/>', prev: '<path d="M15 18l-6-6 6-6"/>', next: '<path d="M9 18l6-6-6-6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  ar: '<path d="M3 8V4h4M21 8V4h-4M3 16v4h4M21 16v4h-4"/><circle cx="12" cy="12" r="3.5"/>',
+  plan: '<circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  load: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', save: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  ecl: '<circle cx="12" cy="12" r="8"/><circle cx="14.5" cy="11" r="6.5" fill="currentColor" fill-opacity=".45" stroke="none"/>',
+  mw: '<ellipse cx="12" cy="12" rx="10" ry="3.6" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/>',
+  met: '<path d="M3 3l9 9M8 2l6 6M2 8l6 6"/><circle cx="16" cy="16" r="3.5" fill="currentColor"/>',
+  map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/>',
+  cube: '<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 12l9-5M12 12v10M12 12L3 7"/>',
+  obst: '<path d="M2 20h20M5 20V9h5v11M14 20V5h5v15"/><path d="M2 6l20 10" stroke-dasharray="2 2"/>',
+  street: '<circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M8 11h8M10 22l2-7 2 7"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  earth: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  home: '<path d="M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-6h4v6"/>',
+  camera: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/>',
+  target: '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>',
+  gps: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>', pause: '<path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', check: '<path d="M5 12l4 4 10-10"/>',
+  none: '<circle cx="12" cy="12" r="8"/><path d="M6.3 6.3l11.4 11.4"/>',
+  fov: '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 16l8-8M16 8h-4M16 8v4M8 16h4M8 16v-4"/>',
+  dof: '<path d="M2 9h6v6H2zM8 12l13-6.5v13z"/>',
+  expo: '<circle cx="12" cy="12" r="9"/><path d="M12 3l2.8 6.6M21 12l-7.2.5M16.5 19.8l-4.3-5.6M5.2 18l4.6-5.4M3.4 9.4l6.9 1.4M7.8 4l3 6.4"/>',
+  tl: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  trails: '<path d="M3 14a9 9 0 0 1 18 0M6.5 14a5.5 5.5 0 0 1 11 0M10 14a2 2 0 0 1 4 0"/>',
+  sky: '<path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M4.5 8.5l2 2M19.5 8.5l-2 2M5 21h14"/>',
+  gear: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v4"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'};
+function icon(n) { return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || IC.plan}</svg>`; }
+function paintIcons(root = document) {
+  for (const el of root.querySelectorAll('[data-ic]:not([data-icd])')) {
+    el.dataset.icd = 1; const l = el.dataset.l;
+    el.insertAdjacentHTML('afterbegin', icon(el.dataset.ic) + (l ? `<span>${esc(l)}</span>` : ''));
+    if (l && !el.getAttribute('aria-label')) el.setAttribute('aria-label', l);
+  }
+}
+function setTb(id, ic, l) { const el = $(id); el.innerHTML = icon(ic) + `<span>${esc(l)}</span>`; el.setAttribute('aria-label', l); }
+new MutationObserver(() => paintIcons()).observe(document.body, {childList: true, subtree: true});
+/* selector de equipo compacto */
+function gearChipUI() { const c = cam(), f = focal(); if (!c) return; $('gearChip').textContent = `${c.name.replace(/^Samsung /, '')} · ${f} mm · f/${nf(ap(), ap() % 1 ? 1 : 0)}`; }
+$('gearChip').addEventListener('click', () => { $('gear').hidden = !$('gear').hidden; });
+$('gear').addEventListener('input', gearChipUI); $('gear').addEventListener('change', gearChipUI);
+document.addEventListener('pointerdown', e => { if (!$('gear').hidden && !e.target.closest('#gear,#gearChip')) $('gear').hidden = true; });
+/* menú Más */
+const MAS = [['calendario', 'cal', 'Calendario'], ['efemerides', 'sky', 'Sol y luna del día'], ['ra', 'ar', 'Visor RA'], ['buscar', 'search', 'Buscador'], ['luna', 'plan', 'Plan detallado'], ['exposicion', 'expo', 'Exposición'], ['pdc', 'dof', 'Profundidad de campo'], ['campo', 'fov', 'Campo de visión'], ['timelapse', 'tl', 'Timelapse'], ['trazas', 'trails', 'Trazas y polar'], ['planes', 'list', 'Mis planes'], ['equipo', 'camera', 'Equipo'], ['lugares', 'home', 'Lugares'], ['sujetos', 'target', 'Puntos de interés']];
+$('masGrid').innerHTML = MAS.map(([h, i, n]) => `<a href="#${h}" data-ic="${i}" data-l="${n}"></a>`).join('');
+/* volver */
+const NAV = [];
+$('back').addEventListener('click', () => { NAV.pop(); const p = NAV.pop(); location.hash = p && p !== cur ? p : 'mapa'; });
+/* guardar desde el mapa */
+function mapPlan() {
+  const ll = MP.me ? MP.me.getLatLng() : {lat: place().lat, lng: place().lon}, {d, tz} = mapTime(), o = new A.Observer(ll.lat, ll.lng, 30), s = subj();
+  const sun = hor('Sun', d, o), moon = hor('Moon', d, o), il = Math.round(A.Illumination('Moon', d).phase_fraction * 100), T = tf(tz);
+  const title = (s ? s.name.split(' (')[0] : 'Plan del mapa') + ' · ' + d.toLocaleDateString('es-ES', {timeZone: tz, day: 'numeric', month: 'short'}) + ' ' + T(d);
+  const note = `${T(d)}: sol a ${Math.round(sun.az)}°/${nf(sun.alt)}°, luna a ${Math.round(moon.az)}°/${nf(moon.alt)}° (${il} %).` + (s ? ` Sujeto ${s.name} a ${nf(hav(ll.lat, ll.lng, s.lat, s.lon))} km, rumbo ${Math.round(bearing(ll.lat, ll.lng, s.lat, s.lon))}°.` : '') + ` https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(5)},${ll.lng.toFixed(5)}`;
+  return {kind: 'plan', type: 'mapa', title, t: d.toISOString(), start: new Date(d.getTime() - 45 * 6e4).toISOString(), end: new Date(d.getTime() + 30 * 6e4).toISOString(), lat: +ll.lat.toFixed(5), lon: +ll.lng.toFixed(5), tz, note,
+    luna: {tg: tg(), subj: s ? s.id : '', sname: s ? s.name : '', slat: s ? s.lat : null, slon: s ? s.lon : null, az: +(s ? bearing(ll.lat, ll.lng, s.lat, s.lon) : moon.az).toFixed(2), dm: s ? Math.round(hav(ll.lat, ll.lng, s.lat, s.lon) * 1000) : 0, sunaz: +sun.az.toFixed(1), malt: +moon.alt.toFixed(2), desn: +$('lDesn').value || 0}};
+}
+$('aSave').addEventListener('click', async () => { const p = mapPlan(); await put('u-' + Date.now().toString(36), p); toast(`Guardado en Mis planes: ${p.title}`); });
+/* enlaces de planes */
+const PEP_URL = 'https://jgomezmod.github.io/PEP/';
+const b64e = s => { let b = ''; for (const c of new TextEncoder().encode(s)) b += String.fromCharCode(c); return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+function planLink(p) {
+  const l = p.luna || {}, s = items('subj').find(x => x.id === l.subj) || (l.sname && l.slat != null ? {name: l.sname, lat: l.slat, lon: l.slon} : null);
+  const o = {v: 1, ty: p.type, ti: p.title, t: p.t, tz: p.tz, la: p.lat, lo: p.lon, no: p.note, tg: l.tg, d: l.date, mo: l.mode, al: l.alt, en: l.enc, ds: l.desn, mw: l.mwdate, ho: l.hora, ev: l.evt, fa: l.fase};
+  if (s) o.s = {n: s.name, la: s.lat, lo: s.lon, h: s.h, e: s.elev, sh: s.shape};
+  for (const k of Object.keys(o)) if (o[k] == null || o[k] === '') delete o[k];
+  return PEP_URL + '?plan=' + b64e(JSON.stringify(o));
+}
+async function shareLink(url, title) {
+  try { if (navigator.share) { await navigator.share({title, url}); return 'Enlace compartido'; } } catch (e) { if (e && e.name === 'AbortError') return ''; }
+  try { await navigator.clipboard.writeText(url); return 'Enlace copiado: pégalo donde quieras o en Cargar de otro dispositivo'; } catch (e) { return 'No se pudo copiar el enlace'; }
+}
+async function importPlan(raw) {
+  let code = String(raw || '').trim(); const m = /[?&#]plan=([A-Za-z0-9_-]+)/.exec(code); if (m) code = m[1];
+  const o = JSON.parse(b64d(code)); if (!o || o.v !== 1 || !o.t) throw new Error('formato');
+  let sid = '';
+  if (o.s && isFinite(o.s.la)) {
+    const ex = items('subj').find(x => hav(x.lat, x.lon, o.s.la, o.s.lo) < 0.03);
+    if (ex) sid = ex.id; else { sid = 'u-' + Date.now().toString(36) + 's'; const sd = {kind: 'subj', name: o.s.n || 'Sujeto del plan', lat: +o.s.la, lon: +o.s.lo, h: +o.s.h || 30, shape: o.s.sh || 'generico'}; if (o.s.e != null) sd.elev = +o.s.e; await put(sid, sd); }
+  }
+  const tz = o.tz || zoneFor({lat: o.la, lon: o.lo}), d = new Date(o.t), ob = new A.Observer(o.la, o.lo, 30);
+  const body = o.tg === 'sun' ? 'Sun' : 'Moon', bh = hor(body, d, ob);
+  const p = {kind: 'plan', type: o.ty || 'mapa', title: o.ti || 'Plan importado', t: d.toISOString(), start: new Date(d.getTime() - 45 * 6e4).toISOString(), end: new Date(d.getTime() + 30 * 6e4).toISOString(), lat: +o.la, lon: +o.lo, tz, note: o.no || '',
+    luna: {tg: o.tg || 'moon', subj: sid, sname: o.s ? o.s.n : '', slat: o.s ? o.s.la : null, slon: o.s ? o.s.lo : null, date: o.d, mode: o.mo, alt: o.al, enc: o.en, desn: o.ds || 0, mwdate: o.mw, hora: o.ho, evt: o.ev, fase: o.fa,
+      az: +(o.s ? bearing(o.la, o.lo, o.s.la, o.s.lo) : bh.az).toFixed(2), dm: o.s ? Math.round(hav(o.la, o.lo, o.s.la, o.s.lo) * 1000) : 0, sunaz: +hor('Sun', d, ob).az.toFixed(1), malt: +bh.alt.toFixed(2)}};
+  const id = 'u-' + Date.now().toString(36); await put(id, p);
+  return {...p, id};
+}
+function openPlan(p) {
+  const l = p.luna || {};
+  if (l.subj !== undefined) prefs.subj = l.subj === '' ? '' : items('subj').find(s => s.id === l.subj) ? l.subj : prefs.subj;
+  if (l.desn != null) $('lDesn').value = l.desn;
+  if (p.type === 'luna') {
+    if (l.alt != null) $('lAlt').value = l.alt; if (l.enc) $('lEnc').value = l.enc;
+    goPlan({tg: l.tg || 'moon', date: l.date, mode: l.mode, mwdate: l.mwdate, hora: l.tg === 'mw' || l.tg === 'met' ? l.hora : null, ecl: l.tg === 'ecl' ? l.evt : null, fase: l.fase, met: l.tg === 'met' ? l.evt : null});
+    return;
+  }
+  savePrefs(); lunaUI();
+  const tz = p.tz || 'Europe/Madrid', d = new Date(p.t), ds = d.toLocaleDateString('sv-SE', {timeZone: tz});
+  $('mFecha').value = ds; $('mT').value = Math.round((d - midnight(ds, tz)) / 6e4);
+  location.hash = 'mapa';
+  setTimeout(() => { if (!MP.map) return; MP.me.setLatLng([p.lat, p.lon]); MP.moved = true; const s = subj(); MP.moving = true; if (s) MP.map.fitBounds([[p.lat, p.lon], [s.lat, s.lon]], {padding: [70, 70], maxZoom: 16}); else MP.map.setView([p.lat, p.lon], 14); MP.moving = false; mapDraw(); toast(`Plan cargado: ${p.title}`, 6000); }, 200);
+}
+$('lLink').addEventListener('click', async () => { if (!lastLuna) return; const p = curPlan(); $('msg').textContent = await shareLink(planLink(p), p.title); });
+$('fImp').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { const p = await importPlan($('impQ').value); $('impQ').value = ''; $('impMsg').textContent = `Cargado: ${p.title}`; openPlan(p); }
+  catch (er) { $('impMsg').textContent = 'Ese enlace o código no es un plan de PEP válido.'; }
+});
+async function startPlanParam() {
+  const q = new URLSearchParams(location.search).get('plan'); if (!q) return;
+  try { history.replaceState(null, '', location.pathname + '#mapa'); } catch (e) {}
+  try { const p = await importPlan(q); openPlan(p); } catch (e) { toast('El enlace de plan no es válido.', 6000); }
+}
 
 /* ================= navegación ================= */
 const VIEWS = {
-  luna: ['luna', 'luna', 'Planificador', 'Luna, sol, eclipses, Vía Láctea y meteoros: cuándo, hacia dónde y desde dónde disparar, con o sin sujeto.'],
+  luna: ['luna', 'luna', 'Plan', 'Luna, sol, eclipse, Vía Láctea o meteoros sobre tu sujeto'],
   efemerides: ['efem', 'efem', 'Sol, luna y Vía Láctea', 'Horas de luz, fases y ventanas de cielo oscuro para un lugar y un día.'],
   buscar: ['buscar', 'luna', 'Buscador de alineaciones', 'Qué días y desde dónde la luna o el sol quedan justo sobre tu sujeto.'],
-  mapa: ['mapa', 'luna', 'Mapa', 'Desde tu posición: líneas de salida y puesta del sol y de la luna, su posición a cada hora y la del núcleo de la Vía Láctea.'],
+  mapa: ['mapa', 'home', 'Planificador', ''],
+  mas: ['mas', 'mas', 'Más herramientas', ''],
   ra: ['ra', 'efem', 'Visor del cielo', 'Dónde estarán el sol, la luna y la Vía Láctea sobre tu horizonte, con tus sujetos.'],
   calendario: ['cal', 'cal', 'Calendario del cielo', 'Lunas llenas, superlunas, eclipses, lluvias de meteoros y noches de Vía Láctea desde tu lugar.'],
   pdc: ['pdc', 'calc', 'Profundidad de campo', 'Zona nítida, hiperfocal y tablas para el equipo activo.'],
@@ -1727,24 +1987,26 @@ const VIEWS = {
   equipo: ['equipo', 'mine', 'Tu equipo', 'Cámaras y objetivos: definen el encuadre, la profundidad de campo y las exposiciones.'],
   lugares: ['equipo', 'mine', 'Lugares', 'Sitios desde los que planificas. Cielo, Calendario y el Visor RA usan el que elijas.'],
   sujetos: ['equipo', 'mine', 'Puntos de interés', 'Edificios, torres y cimas para alinear con la luna, el sol o la Vía Láctea, por cercanía a tu lugar.']};
-const SUBS = {luna: [['buscar', 'Buscador'], ['mapa', 'Mapa'], ['luna', 'Plan']], efem: [['efemerides', 'Día'], ['ra', 'Visor RA']], calc: [['pdc', 'Profundidad de campo'], ['exposicion', 'Exposición'], ['campo', 'Campo de visión'], ['timelapse', 'Timelapse'], ['trazas', 'Trazas y polar']], mine: [['planes', 'Planes'], ['equipo', 'Equipo'], ['lugares', 'Lugares'], ['sujetos', 'Puntos de interés']]};
+const SUBS = {efem: [['efemerides', 'Día'], ['ra', 'Visor RA']], calc: [['pdc', 'Profundidad de campo'], ['exposicion', 'Exposición'], ['campo', 'Campo de visión'], ['timelapse', 'Timelapse'], ['trazas', 'Trazas y polar']], mine: [['planes', 'Planes'], ['equipo', 'Equipo'], ['lugares', 'Lugares'], ['sujetos', 'Puntos de interés']]};
 const GEAR = ['luna', 'pdc', 'exposicion', 'campo', 'timelapse', 'trazas'];
 let cur = 'luna';
 function route() {
-  const h = location.hash.slice(1), v = VIEWS[h] ? h : 'luna'; cur = v;
+  const h = location.hash.slice(1), v = VIEWS[h] ? h : 'mapa'; cur = v;
+  if (NAV[NAV.length - 1] !== v) NAV.push(v); if (NAV.length > 30) NAV.shift();
+  document.body.classList.toggle('home', v === 'mapa');
+  $('gear').hidden = true; $('gearChip').hidden = !GEAR.includes(v);
   prefs.lastSub = prefs.lastSub || {}; if (prefs.lastSub[VIEWS[v][1]] !== v) { prefs.lastSub[VIEWS[v][1]] = v; savePrefs(); }
   if (v !== 'ra' && RA.cam) raCamOff();
   const [sec, grp, t, s] = VIEWS[v];
   for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== 'v-' + sec;
-  for (const a of document.querySelectorAll('.tabs a')) a.classList.toggle('on', a.dataset.g === grp);
   $('subnav').innerHTML = (SUBS[grp] || []).map(([k, n]) => `<a href="#${k}" class="${k === v ? 'on' : ''}">${n}</a>`).join('');
   $('ttl').textContent = t; $('sub').textContent = s;
-  $('gear').hidden = !GEAR.includes(v);
+  if (v !== 'mapa') { $('layers').hidden = true; window.scrollTo(0, 0); }
   draw();
 }
 function draw() {
   try {
-    ({luna: drawLuna, efemerides: drawEfem, calendario: drawCal, pdc: drawPdc, exposicion: drawExpo, campo: drawCampo, timelapse: drawTl, planes: drawPlanes, equipo: drawEquipo, mapa: drawMapa, buscar: drawBuscar, trazas: drawTrazas, lugares: drawEquipo, sujetos: drawEquipo, ra: drawRa})[cur]();
+    ({luna: drawLuna, efemerides: drawEfem, calendario: drawCal, pdc: drawPdc, exposicion: drawExpo, campo: drawCampo, timelapse: drawTl, planes: drawPlanes, equipo: drawEquipo, mapa: drawMapa, mas: () => {}, buscar: drawBuscar, trazas: drawTrazas, lugares: drawEquipo, sujetos: drawEquipo, ra: drawRa})[cur]();
   } catch (e) { console.error(e); }
 }
 function refresh() { gearUI(); lunaUI(); efemUI(); draw(); }
@@ -1760,4 +2022,5 @@ try { const fm = A.SearchMoonPhase(180, new Date(), 40); if (fm) $('lFecha').val
 $('ver').textContent = 'v' + VER; expoUI(); calUI(); $('hgIso').innerHTML = opts(ISOS.slice(0, 15), v => v, 1600); gearUI(); lunaUI(); efemUI();
 route();
 gpsStart();
+startPlanParam();
 }
