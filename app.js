@@ -1029,7 +1029,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '5.6';
+const VER = '5.7';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1526,7 +1526,7 @@ function mapDraw() {
   for (const q of items('subj')) {
     const isS = s && q.id === s.id, mine = q.id === 'u-mapsubj';
     const m = L.marker([q.lat, q.lon], {draggable: mine, icon: L.divIcon({className: 'pin sub' + (isS ? ' on' : '') + (mine ? ' mapsub' : ''), iconSize: isS ? [20, 20] : [12, 12], iconAnchor: isS ? [10, 10] : [6, 6]}), title: q.name}).addTo(MP.lay);
-    if (mine) m.on('dragend', ev => setMapSubj(ev.target.getLatLng()));
+    if (mine) m.on('dragend', ev => setMapSubj(ev.target.getLatLng(), true));
     m.bindTooltip(esc(q.name), {direction: 'top', permanent: isS});
     m.on('click', () => { prefs.subj = q.id; savePrefs(); if (mine) MP.subEdit = true; lunaUI(); mapDraw(); mapModeUI(); });
   }
@@ -1954,9 +1954,10 @@ $('bRes').addEventListener('click', async e => {
 
 /* ================= v4.5: sujeto marcado en el mapa ================= */
 function planSubj(id) { prefs.subj = id; savePrefs(); lunaUI(); location.hash = 'luna'; }
-async function setMapSubj(ll) {
+async function setMapSubj(ll, keep) {
   const old = items('subj').find(x => x.id === 'u-mapsubj');
-  const d = {kind: 'subj', name: ($('mSn').value || '').trim() || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: +$('mSh').value || (old && old.h) || 30, shape: 'generico'};
+  if (!keep) { $('mSn').value = ''; $('mSh').value = 30; } MP.sTouch = {n: false, h: false};
+  const d = {kind: 'subj', name: ($('mSn').value || '').trim() || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: keep ? (+$('mSh').value || (old && old.h) || 30) : 30, shape: 'generico'};
   prefs.subj = 'u-mapsubj'; savePrefs(); MP.subEdit = true;
   await put('u-mapsubj', d);
   $('mNote').textContent = ONLINE ? 'Sujeto colocado. Buscando su altura en OpenStreetMap y la del terreno…' : `Sujeto colocado (${d.h} m de altura). Arrástralo para afinar y ajusta la altura arriba. La altura automática funciona en la app instalada.`;
@@ -1981,18 +1982,24 @@ async function setMapSubj(ll) {
     } else info.push('no figura en OpenStreetMap: ajusta la altura a mano');
   } catch (e) { info.push('OpenStreetMap no responde ahora'); }
   try { if (d.elev == null) { d.elev = Math.round((await elevs([[d.lat, d.lon]]))[0]); } info.push(`base a ${d.elev} m sobre el mar`); } catch (e) {}
-  await put('u-mapsubj', d); if (named) $('mSn').value = named; $('mSh').value = d.h;
+  if (MP.sTouch.h && +$('mSh').value > 0) d.h = +$('mSh').value; else $('mSh').value = d.h;
+  if (MP.sTouch.n && $('mSn').value.trim()) d.name = $('mSn').value.trim(); else if (named) $('mSn').value = named;
+  await put('u-mapsubj', d);
   $('mNote').textContent = `Sujeto${named ? ' «' + named + '»' : ''}: ${info.join(' · ')}. Arrástralo para afinar o cambia la altura arriba.`;
 }
 function mapModeUI() {
   for (const b of $('mMode').children) b.classList.toggle('on', b.dataset.mm === (MP.mode || 'me'));
   const ms = items('subj').find(x => x.id === 'u-mapsubj');
   $('mSubBox').hidden = !(MP.mode === 'sub' || (MP.subEdit && ms && prefs.subj === 'u-mapsubj'));
-  if (ms && document.activeElement !== $('mSh')) $('mSh').value = ms.h;
-  if (ms && document.activeElement !== $('mSn') && !$('mSn').value) $('mSn').value = ms.name === 'Sujeto del mapa' ? '' : ms.name;
+  if (ms && !$('mSubBox').hidden && prefs.subj === 'u-mapsubj') {
+    if (document.activeElement !== $('mSh')) $('mSh').value = ms.h;
+    if (document.activeElement !== $('mSn') && !$('mSn').value) $('mSn').value = ms.name === 'Sujeto del mapa' ? '' : ms.name;
+  }
 }
 function mapSubjMode() { MP.mode = 'sub'; location.hash = 'mapa'; setTimeout(() => { mapModeUI(); $('mNote').textContent = 'Toca el mapa donde está el sujeto (edificio, torre, árbol, cima…). Puedes buscarlo arriba por nombre.'; }, 120); }
 $('mMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; MP.mode = b.dataset.mm; mapModeUI(); $('mNote').textContent = MP.mode === 'sub' ? 'Toca el mapa donde está el sujeto.' : 'Toca el mapa para colocar tu punto de disparo.'; });
+$('mSh').addEventListener('input', () => { if (MP.sTouch) MP.sTouch.h = true; });
+$('mSn').addEventListener('input', () => { if (MP.sTouch) MP.sTouch.n = true; });
 $('mSh').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, h: +$('mSh').value || ms.h}); } });
 $('mSn').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms && $('mSn').value.trim()) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, name: $('mSn').value.trim()}); } });
 $('mGoo').addEventListener('click', e => {
@@ -2003,10 +2010,14 @@ $('mGoo').addEventListener('click', e => {
 $('mSubX').addEventListener('click', () => { MP.subEdit = false; if (MP.mode === 'sub') MP.mode = 'me'; mapModeUI(); });
 $('mKeep').addEventListener('click', async () => {
   const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (!ms) { $('mNote').textContent = 'Primero coloca un sujeto en el mapa.'; return; }
-  const id = 'u-' + Date.now().toString(36), nm = $('mSn').value.trim() || 'Punto del mapa ' + new Date().toLocaleDateString('es-ES');
-  await put(id, {kind: 'subj', name: nm, lat: ms.lat, lon: ms.lon, h: ms.h, shape: ms.shape});
-  prefs.subj = id; savePrefs(); $('mSn').value = ''; MP.subEdit = false; if (MP.mode === 'sub') MP.mode = 'me'; lunaUI(); mapDraw(); mapModeUI();
-  $('mNote').textContent = `«${nm}» guardado en Puntos de interés y elegido como sujeto.`;
+  const nm = $('mSn').value.trim() || 'Punto del mapa ' + new Date().toLocaleDateString('es-ES'), h = +$('mSh').value || ms.h || 30;
+  const dup = items('subj').find(x => x.id !== 'u-mapsubj' && hav(x.lat, x.lon, ms.lat, ms.lon) < 0.015 && x.name.toLowerCase() === nm.toLowerCase());
+  const id = dup ? dup.id : 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const base = dup ? (({id: _, ...r}) => r)(dup) : {};
+  await put(id, {...base, kind: 'subj', name: nm, lat: ms.lat, lon: ms.lon, h, shape: ms.shape || base.shape || 'generico', ...(ms.elev != null ? {elev: ms.elev} : {})});
+  { const {id: _i, ...rest} = ms; await put('u-mapsubj', {...rest, name: 'Sujeto del mapa'}); }
+  prefs.subj = id; savePrefs(); $('mSn').value = ''; $('mSh').value = 30; MP.subEdit = false; if (MP.mode === 'sub') MP.mode = 'me'; lunaUI(); mapDraw(); mapModeUI();
+  $('mNote').textContent = dup ? `«${nm}» ya estaba guardado: lo he actualizado (${h} m).` : `«${nm}» guardado en Puntos de interés (${h} m) y elegido como sujeto.`;
 });
 $('mToPlan').addEventListener('click', () => { if (subj()) location.hash = 'luna'; else $('mNote').textContent = 'Elige o coloca un sujeto primero.'; });
 
