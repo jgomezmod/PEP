@@ -726,7 +726,7 @@ function drawEquipo() {
   const ov = `<div class="eq ov"><h3>Buscar puntos de interés</h3>` + (ONLINE
     ? `<p class="cap">Busca en OpenStreetMap los lugares más destacados: catedrales, iglesias, castillos, torres, faros y cimas (15 km; cimas hasta 30 km). Si OpenStreetMap no tiene la altura, la busco en Wikipedia; si tampoco está, la estimo (≈) y puedes corregirla después.</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p>`
       + (ovRes.length ? `<div class="seg" id="ovF">${[['all', 'Todo'], ['edif', 'Edificios'], ['torre', 'Torres'], ['cima', 'Cimas']].map(([v, l]) => `<button type="button" data-ovf="${v}" class="${(prefs.ovF || 'all') === v ? 'on' : ''}">${l} · ${v === 'all' ? ovRes.length : ovRes.filter(o => o.cat === v).length}</button>`).join('')}</div>` : '')
-      + `<ul>${ovRes.map((o, i) => [o, i]).filter(([o]) => !prefs.ovF || prefs.ovF === 'all' || o.cat === prefs.ovF).map(([o, i]) => `<li><span>${esc(o.name)}<small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : (o.est ? '≈' : '') + Math.round(o.h) + ' m de alto' + (o.src ? ' (Wikipedia)' : '')} · a ${nf(o.km)} km</small></span><div><button type="button" class="tb sm" data-ovp="${i}" data-ic="plan" data-l="Plan"></button><button type="button" class="tb sm" data-ovm="${i}" data-ic="map" data-l="Mapa"></button><button type="button" class="tb sm" data-ov="${i}" data-ic="save" data-l="Guardar"></button></div></li>`).join('')}</ul>`
+      + `<ul>${ovRes.map((o, i) => [o, i]).filter(([o]) => !prefs.ovF || prefs.ovF === 'all' || o.cat === prefs.ovF).map(([o, i]) => `<li><span>${esc(o.name)}<small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : (o.est ? '≈' : '') + Math.round(o.h) + ' m de alto' + (o.src ? ` (${o.src}${o.how === 'texto' ? ', del texto' : ''})` : '')} · a ${nf(o.km)} km</small></span><div><button type="button" class="tb sm" data-ovp="${i}" data-ic="plan" data-l="Plan"></button><button type="button" class="tb sm" data-ovm="${i}" data-ic="map" data-l="Mapa"></button><button type="button" class="tb sm" data-ov="${i}" data-ic="save" data-l="Guardar"></button>${o.url ? `<a class="tb sm" href="${esc(o.url)}" target="_blank" rel="noopener" data-ic="link" data-l="Wikipedia"></a>` : ''}</div></li>`).join('')}</ul>`
     : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
   const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
   $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div>${k === 'subj' ? `<button type="button" class="tb sm" data-pl="${esc(it.id)}" data-ic="plan" data-l="Planificar"></button><button type="button" class="tb sm" data-mp="${esc(it.id)}" data-ic="map" data-l="Mapa"></button>` : k === 'place' ? `<button type="button" class="tb sm" data-up="${esc(it.id)}" data-ic="${it.id === prefs.place ? 'check' : 'home'}" data-l="${it.id === prefs.place ? 'En uso' : 'Usar'}"></button>` : ''}<button type="button" class="tb sm" data-ed="${esc(it.id)}" data-k="${k}" data-ic="edit" aria-label="Editar"></button><button type="button" class="tb sm" data-del="${esc(it.id)}" data-k="${k}" data-ic="trash" aria-label="Borrar"></button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
@@ -1028,7 +1028,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '5.3';
+const VER = '5.4';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1127,15 +1127,90 @@ async function wikiHeightOf(t) {
   if (!q) return null;
   await wikiHeights([q]); return WDH.get(q) || null;
 }
-async function ovEnrich(list, base) {
-  const wps = list.filter(o => !o.wd && o.wp).map(o => o.wp);
-  if (wps.length) { const m = await wikiQids(wps); for (const o of list) if (!o.wd && o.wp && m.has(o.wp)) o.wd = m.get(o.wp); }
-  const qs = list.filter(o => o.wd && o.cat !== 'cima').map(o => o.wd);
-  if (!qs.length) return;
-  await wikiHeights(qs);
-  let n = 0;
-  for (const o of list) { const h = o.wd && o.cat !== 'cima' && o.est ? WDH.get(o.wd) : null; if (h) { o.h = h; o.est = false; o.src = 'Wikipedia'; n++; } }
-  if (ovRes === list) { ovMsg = base + (n ? ` · ${n} alturas tomadas de Wikipedia` : ''); drawEquipo(); }
+/* altura desde Wikipedia: Wikidata (P2048), ficha del artículo o texto («una altura de unos sesenta metros») */
+const NUMW = {veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100};
+const deacc = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const GENW = new Set('de del la las el los y san santa santo nuestra senora iglesia eliza ermita baseliza catedral katedrala parroquia parroquial torre dorrea castillo gaztelua palacio jauregia convento santuario basilica capilla edificio monumento the of church cathedral tower castle chapel'.split(' '));
+const words = s => deacc(s).replace(/\(.*?\)/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length > 2 && !GENW.has(w));
+function wtHeight(wt, lang) {
+  if (!wt) return null;
+  let best = null;
+  const unit = (n, u) => /pie|ft|feet|foot/i.test(u || '') ? n * 0.3048 : n;
+  for (const m of wt.matchAll(/\|\s*(altura[\w_ ]*|height[\w_]*|architectural|tip|roof|spire[\w_]*)\s*=\s*([^\n|}]*)/gi)) {
+    const v = m[2], n = parseFloat((/(\d+(?:[.,]\d+)?)/.exec(v) || [])[1]?.replace(',', '.')); if (!isFinite(n) || /km|msnm|sobre el nivel|altitud/i.test(v)) continue;
+    const h = unit(n, v); if (h >= 5 && h <= 900 && (!best || h > best)) best = h;
+  }
+  if (best) return {h: best, how: 'ficha'};
+  const txt = wt.replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1');
+  const KEY = /torre|campanario|chapitel|aguja|alcanza|mide|se eleva|de altura|de alto|tower|spire|steeple|tall|height/i, BAD = /nivel del mar|altitud|msnm|kil[oó]metro|km|cuadrad|m²|m2|longitud|anch|largo|di[aá]metro|superficie|profund|above sea|long\b|wide/i;
+  let tw = null, any = null;
+  for (const sen of txt.split(/(?<=[.;])\s+|\n/)) {
+    if (!KEY.test(sen) || BAD.test(sen)) continue;
+    const vals = [];
+    for (const m of sen.matchAll(/(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m\b|metros|metres|meters|pies|feet|ft\b)/gi)) vals.push(unit(parseFloat(m[1].replace(',', '.')), m[0]));
+    for (const m of deacc(sen).matchAll(/\b(veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento)\b[a-z ]{0,14}\s+metros/g)) vals.push(NUMW[m[1]]);
+    const ok = vals.filter(v => v >= 8 && v <= 250); if (!ok.length) continue;
+    const mx = Math.max(...ok);
+    if (/torre|campanario|chapitel|aguja|tower|spire|steeple/i.test(sen)) tw = Math.max(tw || 0, mx); else any = Math.max(any || 0, mx);
+  }
+  const h = tw || any; return h ? {h, how: 'texto'} : null;
+}
+async function wapi(lang, params, ms = 12000) {
+  const r = await fetchT(`https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&` + params, {}, ms);
+  return r.json();
+}
+async function wikiFill(list, center) {
+  const todo = list.filter(o => o.cat !== 'cima' && o.est).slice(0, 35); if (!todo.length) return 0;
+  // 1) Wikidata: altura (P2048) y artículos en es/en
+  const wp = todo.filter(o => !o.wd && o.wp).map(o => o.wp);
+  if (wp.length) { const m = await wikiQids(wp); for (const o of todo) if (!o.wd && o.wp && m.has(o.wp)) o.wd = m.get(o.wp); }
+  const qs = [...new Set(todo.filter(o => o.wd).map(o => o.wd))], ents = {};
+  for (let i = 0; i < qs.length; i += 50) { try { const r = await fetchT('https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims|sitelinks&sitefilter=eswiki|enwiki&format=json&origin=*&ids=' + qs.slice(i, i + 50).join('|'), {}, 12000); Object.assign(ents, (await r.json()).entities || {}); } catch (e) {} }
+  for (const o of todo) {
+    const en = o.wd && ents[o.wd]; if (!en) continue;
+    const vals = ((en.claims || {}).P2048 || []).filter(c => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue).map(c => { const v = c.mainsnak.datavalue.value, u = String(v.unit || '').split('/').pop(); return parseFloat(v.amount) * (WU[u] || NaN); }).filter(h => isFinite(h) && h > 0 && h < 1000);
+    if (vals.length) { o.h = Math.round(Math.max(...vals)); o.est = false; o.src = 'Wikidata'; }
+    const sl = en.sitelinks || {}; if (sl.eswiki) o.art = ['es', sl.eswiki.title]; else if (sl.enwiki) o.art = ['en', sl.enwiki.title];
+  }
+  for (const o of todo) if (!o.art && o.wp) { const m = /^(es|en):(.+)$/.exec(o.wp); if (m) o.art = [m[1], m[2]]; }
+  // 2) artículos geolocalizados cerca (para lo que no está enlazado en OpenStreetMap)
+  if (todo.some(o => !o.art && o.est)) {
+    try {
+      const g = await wapi('es', `action=query&list=geosearch&gscoord=${center.lat}|${center.lon}&gsradius=10000&gslimit=500`);
+      const pages = (g.query && g.query.geosearch) || [];
+      for (const o of todo) {
+        if (o.art || !o.est) continue;
+        const ow = words(o.name); let best = null;
+        for (const p of pages) {
+          const dkm = hav(o.lat, o.lon, p.lat, p.lon); if (dkm > 0.25) continue;
+          const pw = words(p.title), sh = ow.filter(w => pw.some(x => x === w || (w.length > 4 && x.length > 4 && (x.startsWith(w.slice(0, 4)) && w.startsWith(x.slice(0, 4)))))).length;
+          const typ = /iglesia|catedral|ermita|torre|castillo|palacio|bas[ií]lica|parroquia|convento|santuario|faro|monumento/i.test(p.title);
+          const sc = sh * 2 + (typ ? 1 : 0) - dkm * 4;
+          if ((sh >= 1 || (dkm < 0.08 && typ)) && (!best || sc > best.sc)) best = {sc, t: p.title};
+        }
+        if (best) o.art = ['es', best.t];
+      }
+    } catch (e) {}
+  }
+  // 3) ficha o texto del artículo
+  for (const lang of ['es', 'en']) {
+    const need = todo.filter(o => o.est && o.art && o.art[0] === lang), titles = [...new Set(need.map(o => o.art[1]))];
+    for (let i = 0; i < titles.length; i += 15) {
+      try {
+        const r = await wapi(lang, 'action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&titles=' + encodeURIComponent(titles.slice(i, i + 15).join('|')), 20000);
+        const q = r.query || {}, fw = {}, wt = {};
+        for (const x of [...(q.normalized || []), ...(q.redirects || [])]) fw[x.from] = x.to;
+        for (const p of q.pages || []) { const rv = p.revisions && p.revisions[0]; wt[p.title] = rv && (rv.slots ? rv.slots.main.content : rv.content); }
+        for (const o of need) { let k = o.art[1]; for (let n = 0; n < 3 && fw[k]; n++) k = fw[k]; const hh = wtHeight(wt[k], lang); if (hh) { o.h = Math.round(hh.h); o.est = false; o.src = 'Wikipedia'; o.how = hh.how; } }
+      } catch (e) {}
+    }
+  }
+  for (const o of todo) if (o.art) o.url = `https://${o.art[0]}.wikipedia.org/wiki/` + encodeURIComponent(o.art[1].replace(/ /g, '_'));
+  return todo.filter(o => o.src).length;
+}
+async function ovEnrich(list, base, center) {
+  const n = await wikiFill(list, center);
+  if (ovRes === list) { ovMsg = base + (n ? ` · ${n} alturas sacadas de Wikipedia` : ' · Wikipedia no tiene la altura de estos lugares'); drawEquipo(); }
 }
 async function overpass() {
   let p; try { p = await ovCenter(); } catch (e) { ovMsg = GPS_NO; drawEquipo(); return; }
@@ -1158,11 +1233,11 @@ async function overpass() {
     for (const e of jj.elements || []) {
       const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon; if (!isFinite(lat)) continue;
       const km = hav(p.lat, p.lon, lat, lon), wiki = (t.wikidata ? 4 : 0) + (t.wikipedia ? 2 : 0);
-      if (t.natural === 'peak') { const el = num(t.ele); if (!isFinite(el)) continue; all.push({name: t.name, lat, lon, h: 0, elev: el, shape: 'pico', km, cat: 'cima', lab: 'Cima', wd: t.wikidata, wp: t.wikipedia, sc: 2 + el / 400 + wiki * 0.6 - km / 6}); continue; }
+      if (t.natural === 'peak') { const el = num(t.ele); if (!isFinite(el)) continue; all.push({name: t['name:es'] || t.name, lat, lon, h: 0, elev: el, shape: 'pico', km, cat: 'cima', lab: 'Cima', wd: t.wikidata, wp: t.wikipedia, sc: 2 + el / 400 + wiki * 0.6 - km / 6}); continue; }
       const ty = OVT.find(x => x[0](t)); let h = num(t.height), est = false;
       if (!isFinite(h) || h <= 0) { const lv = num(t['building:levels']); h = isFinite(lv) && lv > 0 ? Math.round(lv * 3.2 + 3) : ty[3]; est = true; }
       if (!h) continue;
-      const name = t.name || t['name:es'] || (ty[2] + ' de ' + Math.round(h) + ' m');
+      const name = t['name:es'] || t.name || (ty[2] + ' de ' + Math.round(h) + ' m');
       all.push({name, lat, lon, h, est, elev: null, shape: ty[5], km, cat: ty[1], lab: ty[2], wd: t.wikidata, wp: t.wikipedia, sc: ty[4] + wiki + Math.min(h, 150) / 15 + (est ? 0 : 0.5) + (t.name ? 0 : -2) - km / 4});
     }
     all.sort((x, y) => y.sc - x.sc);
@@ -1174,7 +1249,7 @@ async function overpass() {
     }
     ovRes = out;
     ovMsg = ovRes.length ? `${ovRes.length} lugares destacados cerca de ${p.name}, ordenados por importancia` : 'No he encontrado lugares destacados en la zona.';
-    if (ovRes.length) { const base = ovMsg; ovMsg += ' · consultando alturas en Wikipedia…'; setTimeout(() => ovEnrich(ovRes, base).catch(() => {}), 0); }
+    if (ovRes.length) { const base = ovMsg; ovMsg += ' · consultando alturas en Wikipedia…'; setTimeout(() => ovEnrich(ovRes, base, p).catch(() => { ovMsg = base; drawEquipo(); }), 0); }
   } catch (e) { ovMsg = 'Los servidores de OpenStreetMap están saturados ahora mismo (he probado varios). Vuelve a intentarlo en unos minutos.'; }
   drawEquipo();
 }
@@ -1449,7 +1524,7 @@ function mapDraw() {
     const m = L.marker([q.lat, q.lon], {draggable: mine, icon: L.divIcon({className: 'pin sub' + (isS ? ' on' : '') + (mine ? ' mapsub' : ''), iconSize: isS ? [20, 20] : [12, 12], iconAnchor: isS ? [10, 10] : [6, 6]}), title: q.name}).addTo(MP.lay);
     if (mine) m.on('dragend', ev => setMapSubj(ev.target.getLatLng()));
     m.bindTooltip(esc(q.name), {direction: 'top', permanent: isS});
-    m.on('click', () => { prefs.subj = q.id; savePrefs(); lunaUI(); mapDraw(); });
+    m.on('click', () => { prefs.subj = q.id; savePrefs(); if (mine) MP.subEdit = true; lunaUI(); mapDraw(); mapModeUI(); });
   }
   for (const q of items('place')) L.circleMarker([q.lat, q.lon], {radius: 4, color: '#A9ADCF', weight: 1, fillOpacity: .6}).bindTooltip(esc(q.name)).addTo(MP.lay);
   // paneles
@@ -1878,7 +1953,7 @@ function planSubj(id) { prefs.subj = id; savePrefs(); lunaUI(); location.hash = 
 async function setMapSubj(ll) {
   const old = items('subj').find(x => x.id === 'u-mapsubj');
   const d = {kind: 'subj', name: ($('mSn').value || '').trim() || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: +$('mSh').value || (old && old.h) || 30, shape: 'generico'};
-  prefs.subj = 'u-mapsubj'; savePrefs();
+  prefs.subj = 'u-mapsubj'; savePrefs(); MP.subEdit = true;
   await put('u-mapsubj', d);
   $('mNote').textContent = ONLINE ? 'Sujeto colocado. Buscando su altura en OpenStreetMap y la del terreno…' : `Sujeto colocado (${d.h} m de altura). Arrástralo para afinar y ajusta la altura arriba. La altura automática funciona en la app instalada.`;
   mapModeUI();
@@ -1894,8 +1969,9 @@ async function setMapSubj(ll) {
       if (t.natural === 'peak') { d.h = 2; d.shape = 'pico'; if (t.ele) d.elev = Math.round(parseFloat(t.ele)); info.push('cima' + (t.ele ? ` a ${Math.round(parseFloat(t.ele))} m` : '')); }
       else {
         const o = osmH(t); d.h = Math.round(o.h); d.shape = /church|cathedral|chapel/.test(t.building || '') || t.man_made === 'tower' ? 'torre' : 'generico';
-        let wh = null; if (o.est || !t.height) { try { wh = await wikiHeightOf(t); } catch (e) {} }
-        if (wh) { d.h = Math.round(wh); info.push(`${d.h} m de altura según Wikipedia`); } else info.push(`${d.h} m de altura según OpenStreetMap${o.est ? ' (estimada)' : ''}`);
+        const it = {name: t.name || '', lat: d.lat, lon: d.lon, h: d.h, est: o.est || !t.height, cat: 'edif', wd: t.wikidata, wp: t.wikipedia};
+        if (it.est) { try { await wikiFill([it], {lat: d.lat, lon: d.lon}); } catch (e) {} }
+        if (it.src) { d.h = Math.round(it.h); info.push(`${d.h} m de altura según ${it.src}`); } else info.push(`${d.h} m de altura según OpenStreetMap${o.est ? ' (estimada)' : ''}`);
       }
       if (t.name && !($('mSn').value || '').trim()) { d.name = t.name; named = t.name; }
     } else info.push('no figura en OpenStreetMap: ajusta la altura a mano');
@@ -1907,7 +1983,7 @@ async function setMapSubj(ll) {
 function mapModeUI() {
   for (const b of $('mMode').children) b.classList.toggle('on', b.dataset.mm === (MP.mode || 'me'));
   const ms = items('subj').find(x => x.id === 'u-mapsubj');
-  $('mSubBox').hidden = MP.mode !== 'sub' && !(ms && prefs.subj === 'u-mapsubj');
+  $('mSubBox').hidden = !(MP.mode === 'sub' || (MP.subEdit && ms && prefs.subj === 'u-mapsubj'));
   if (ms && document.activeElement !== $('mSh')) $('mSh').value = ms.h;
   if (ms && document.activeElement !== $('mSn') && !$('mSn').value) $('mSn').value = ms.name === 'Sujeto del mapa' ? '' : ms.name;
 }
@@ -1915,11 +1991,12 @@ function mapSubjMode() { MP.mode = 'sub'; location.hash = 'mapa'; setTimeout(() 
 $('mMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; MP.mode = b.dataset.mm; mapModeUI(); $('mNote').textContent = MP.mode === 'sub' ? 'Toca el mapa donde está el sujeto.' : 'Toca el mapa para colocar tu punto de disparo.'; });
 $('mSh').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, h: +$('mSh').value || ms.h}); } });
 $('mSn').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms && $('mSn').value.trim()) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, name: $('mSn').value.trim()}); } });
+$('mSubX').addEventListener('click', () => { MP.subEdit = false; if (MP.mode === 'sub') MP.mode = 'me'; mapModeUI(); });
 $('mKeep').addEventListener('click', async () => {
   const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (!ms) { $('mNote').textContent = 'Primero coloca un sujeto en el mapa.'; return; }
   const id = 'u-' + Date.now().toString(36), nm = $('mSn').value.trim() || 'Punto del mapa ' + new Date().toLocaleDateString('es-ES');
   await put(id, {kind: 'subj', name: nm, lat: ms.lat, lon: ms.lon, h: ms.h, shape: ms.shape});
-  prefs.subj = id; savePrefs(); $('mSn').value = ''; lunaUI(); mapDraw();
+  prefs.subj = id; savePrefs(); $('mSn').value = ''; MP.subEdit = false; if (MP.mode === 'sub') MP.mode = 'me'; lunaUI(); mapDraw(); mapModeUI();
   $('mNote').textContent = `«${nm}» guardado en Puntos de interés y elegido como sujeto.`;
 });
 $('mToPlan').addEventListener('click', () => { if (subj()) location.hash = 'luna'; else $('mNote').textContent = 'Elige o coloca un sujeto primero.'; });

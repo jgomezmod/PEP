@@ -1,5 +1,5 @@
 // PEP: primero la red (para recibir siempre la última versión) y la caché solo sin conexión
-const CACHE = 'pep-v5.3';
+const CACHE = 'pep-v5.4';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'astronomy.browser.min.js', 'leaflet.js', 'leaflet.css', 'manifest.webmanifest', 'icon-64.png', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));

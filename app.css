@@ -189,3 +189,9 @@ body:not(.home) main{padding-bottom:84px}
 b.good{color:#2DECC1}b.bad{color:#ff9aa5}
 #lPm{margin:2px 0 6px}
 #lFxP{margin:-2px 0 10px}
+
+#mSubBox .sbh{display:flex;align-items:center;justify-content:space-between;margin:-2px 0 4px;font-size:12px;color:var(--mute)}
+#mSubBox .sbh .ib{width:30px;height:30px;min-height:0}
+#mSubBox label.mini{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--mute);margin:0;flex:1;min-width:0}
+#mSubBox label.mini input{min-height:36px;padding:4px 8px}
+#mSubBox .row2{align-items:flex-end}
