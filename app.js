@@ -184,6 +184,7 @@ function tgUI() {
   for (const [c, v] of Object.entries(show)) document.querySelectorAll('#fLuna .' + c).forEach(e => { e.hidden = !v; });
   $('lModo').innerHTML = `<option value="rise">Salida ${t === 'sun' ? 'del sol' : 'de la luna'}</option><option value="set">Puesta ${t === 'sun' ? 'del sol' : 'de la luna'}</option>`.replace(`value="${prefs.mode || 'rise'}"`, `value="${prefs.mode || 'rise'}" selected`);
   $('lEnc').options[0].textContent = (t === 'sun' ? 'Sol apoyado' : 'Luna apoyada') + ' en la punta';
+  setTimeout(fxVis, 0);
   if (t === 'ecl' || t === 'met') {
     const T = tf(place().tz), D = d => d.toLocaleDateString('es-ES', {timeZone: place().tz, day: 'numeric', month: 'short', year: 'numeric'});
     const cat = t === 'ecl' ? 'eclipse' : 'meteoros', L = plnEvents().filter(e => e.cat === cat && e.d > new Date(Date.now() - 864e5)), e = curEv(cat);
@@ -268,39 +269,45 @@ const WR = {torre: 0.22, cupula: 0.9, mastil: 0.7, generico: 0.3, cruz: 0.6, pic
 function visor(s, r, t, frac, o) {
   const sv = $('visor'), W = 600, Hh = 400, c = cam();
   let f = focal(), auto = false;
-  const vfov = ff => 2 * deg(Math.atan(c.sh / 2 / ff));
-  if (r && !r.bad && r.alt + (r.r || 0) > vfov(f) * 0.78) { const wide = Math.min(...items('lens').map(l => l.fmin)); if (wide < f) { f = wide; auto = true; } }
+  const vfov = ff => 2 * deg(Math.atan(c.sh / 2 / ff)), hfov = ff => 2 * deg(Math.atan(c.sw / 2 / ff));
+  const dAz = r && r.caz != null ? ((r.az - r.caz + 540) % 360) - 180 : 0;
+  if (r && !r.bad && r.alt > -1 && (r.alt + (r.r || 0) > vfov(f) * 0.78 || Math.abs(dAz) > hfov(f) / 2 - 0.2)) { const wide = Math.min(...items('lens').map(l => l.fmin)); if (wide < f && r.alt + (r.r || 0) <= vfov(wide) * 0.78 && Math.abs(dAz) <= hfov(wide) / 2 - 0.2) { f = wide; auto = true; } }
   const hf = 2 * deg(Math.atan(c.sw / 2 / f)), vf = vfov(f);
   if (!r || r.bad) { sv.innerHTML = `<rect width="600" height="400" fill="#1d1f33"/><text x="300" y="200" fill="#A9ADCF" font-size="18" text-anchor="middle" font-family="${FONT}">${r && r.bad === 'alto' ? 'Demasiado alto para alinearlo con el sujeto' : r && r.bad ? 'Demasiado bajo para este sujeto' : 'No está sobre el horizonte en ese momento'}</text>`; $('vcap').textContent = ''; return; }
   const k = W / hf, hy = Hh * 0.82, [c1, c2] = sky(r.sun.alt), cx = W / 2;
-  const ty = hy - r.alt * k, tr = Math.max(r.r * k, 2.5), night = r.sun.alt < -12;
+  const ty = hy - r.alt * k, tr = Math.max(r.r * k, 2.5), night = r.sun.alt < -12, tx = cx + dAz * k;
   let tgt = '', stars = '';
   if (night) { let sd = 7; const rnd = () => (sd = (sd * 9301 + 49297) % 233280) / 233280; for (let i = 0; i < 140; i++) stars += `<circle cx="${(rnd() * W).toFixed(1)}" cy="${(rnd() * hy).toFixed(1)}" r="${(0.4 + rnd() * 1.1).toFixed(2)}" fill="#fff" opacity="${(0.3 + rnd() * 0.6).toFixed(2)}"/>`; }
   if (t === 'mw') {
     const d2 = A.Horizon(r.d, o, 18.47, -11.6, 'normal'), dAz = ((d2.azimuth - r.az + 540) % 360) - 180, ang = deg(Math.atan2(-(d2.altitude - r.alt), dAz));
-    tgt = `<defs><radialGradient id="mwg"><stop offset="0" stop-color="#fff6e8" stop-opacity=".85"/><stop offset=".35" stop-color="#d9c2ff" stop-opacity=".45"/><stop offset="1" stop-color="#8952EB" stop-opacity="0"/></radialGradient></defs><ellipse cx="${cx}" cy="${ty}" rx="${30 * k}" ry="${7 * k}" fill="url(#mwg)" transform="rotate(${ang.toFixed(1)} ${cx} ${ty})"/><ellipse cx="${cx}" cy="${ty}" rx="${6 * k}" ry="${3.5 * k}" fill="url(#mwg)" transform="rotate(${ang.toFixed(1)} ${cx} ${ty})"/>`;
+    tgt = `<defs><radialGradient id="mwg"><stop offset="0" stop-color="#fff6e8" stop-opacity=".85"/><stop offset=".35" stop-color="#d9c2ff" stop-opacity=".45"/><stop offset="1" stop-color="#8952EB" stop-opacity="0"/></radialGradient></defs><ellipse cx="${tx}" cy="${ty}" rx="${30 * k}" ry="${7 * k}" fill="url(#mwg)" transform="rotate(${ang.toFixed(1)} ${tx} ${ty})"/><ellipse cx="${tx}" cy="${ty}" rx="${6 * k}" ry="${3.5 * k}" fill="url(#mwg)" transform="rotate(${ang.toFixed(1)} ${tx} ${ty})"/>`;
   } else if (t === 'met') {
     let l = '';
-    for (const [a, d0, len] of [[20, 6, 5], [75, 10, 7], [140, 5, 4], [200, 12, 6], [255, 8, 5], [320, 9, 8]]) { const ar = rad(a); l += `<line x1="${cx + Math.cos(ar) * d0 * k}" y1="${ty + Math.sin(ar) * d0 * k}" x2="${cx + Math.cos(ar) * (d0 + len) * k}" y2="${ty + Math.sin(ar) * (d0 + len) * k}" stroke="#e8f6ff" stroke-width="1.6" stroke-linecap="round" opacity=".85"/>`; }
-    tgt = l + `<circle cx="${cx}" cy="${ty}" r="4" fill="#42CFFC"/>`;
+    for (const [a, d0, len] of [[20, 6, 5], [75, 10, 7], [140, 5, 4], [200, 12, 6], [255, 8, 5], [320, 9, 8]]) { const ar = rad(a); l += `<line x1="${tx + Math.cos(ar) * d0 * k}" y1="${ty + Math.sin(ar) * d0 * k}" x2="${tx + Math.cos(ar) * (d0 + len) * k}" y2="${ty + Math.sin(ar) * (d0 + len) * k}" stroke="#e8f6ff" stroke-width="1.6" stroke-linecap="round" opacity=".85"/>`; }
+    tgt = l + `<circle cx="${tx}" cy="${ty}" r="4" fill="#42CFFC"/>`;
   } else {
     const isSun = r.body === 'Sun', col = isSun ? (r.alt < 3 ? '#ffb36b' : '#fff2c4') : (r.alt < 3 ? '#ffd9a8' : '#f4efe0'), glow = r.sun.alt > -4 && !isSun ? 0.25 : 0.6;
-    tgt = `<defs><radialGradient id="mg"><stop offset="0.55" stop-color="${isSun ? '#ffd27a' : '#fff3d6'}" stop-opacity="${glow}"/><stop offset="1" stop-color="#fff3d6" stop-opacity="0"/></radialGradient></defs><circle cx="${cx}" cy="${ty}" r="${tr * 2.2}" fill="url(#mg)"/><circle cx="${cx}" cy="${ty}" r="${tr}" fill="${col}"/>`;
+    tgt = `<defs><radialGradient id="mg"><stop offset="0.55" stop-color="${isSun ? '#ffd27a' : '#fff3d6'}" stop-opacity="${glow}"/><stop offset="1" stop-color="#fff3d6" stop-opacity="0"/></radialGradient></defs><circle cx="${tx}" cy="${ty}" r="${tr * 2.2}" fill="url(#mg)"/><circle cx="${tx}" cy="${ty}" r="${tr}" fill="${col}"/>`;
     if (t === 'ecl' && frac > 0) {
-      if (isSun) { const dx = 2 * tr * (1 - Math.sqrt(frac)); tgt += `<circle cx="${cx + dx * 0.7}" cy="${ty - dx * 0.7}" r="${tr * 1.02}" fill="#15161f"/>`; }
-      else { const R2 = tr * 2.6, dx = tr + R2 - 2 * tr * Math.min(1, frac); tgt += `<clipPath id="mc"><circle cx="${cx}" cy="${ty}" r="${tr}"/></clipPath><circle cx="${cx + dx}" cy="${ty}" r="${R2}" fill="#8a2a18" opacity=".88" clip-path="url(#mc)"/>`; }
+      if (isSun) { const dx = 2 * tr * (1 - Math.sqrt(frac)); tgt += `<circle cx="${tx + dx * 0.7}" cy="${ty - dx * 0.7}" r="${tr * 1.02}" fill="#15161f"/>`; }
+      else { const R2 = tr * 2.6, dx = tr + R2 - 2 * tr * Math.min(1, frac); tgt += `<clipPath id="mc"><circle cx="${tx}" cy="${ty}" r="${tr}"/></clipPath><circle cx="${tx + dx}" cy="${ty}" r="${R2}" fill="#8a2a18" opacity=".88" clip-path="url(#mc)"/>`; }
     }
   }
   if (t === 'mw' || t === 'met') {
-    const mo = hor('Moon', r.d, o), dx = ((mo.az - r.az + 540) % 360) - 180, mx = cx + dx * k, my = hy - mo.alt * k, mr = Math.max(0.26 * k, 3);
+    const mo = hor('Moon', r.d, o), dx = ((mo.az - r.az + 540) % 360) - 180, mx = tx + dx * k, my = hy - mo.alt * k, mr = Math.max(0.26 * k, 3);
     if (mo.alt > -1 && mx > -20 && mx < W + 20 && my > -20) tgt += `<circle cx="${mx}" cy="${my}" r="${mr * 4}" fill="#fff3d6" opacity=".25"/><circle cx="${mx}" cy="${my}" r="${mr}" fill="#f4efe0"/><text x="${mx}" y="${my - mr - 6}" fill="#fff" font-family="${FONT}" font-size="13" text-anchor="middle">Luna</text>`;
   }
   const L3 = build3d(r, k, hy, cx, hf);
-  const sil = s && !(L3 && L3.found) ? `<g fill="#03060d">${shape(s.shape, cx, hy + 1, Math.max(2, deg(Math.atan(WR[s.shape || 'generico'] * s.h / r.dm)) * k), r.top * k)}</g>` : '';
-  const out = ty < 0 ? `<text x="14" y="48" fill="#ffb3c0" font-family="${FONT}" font-size="14">${TG[t][0]} queda ${nf(r.alt - vf * 0.82)}° por encima del encuadre: usa una focal más corta</text>` : '';
+  const sb = r.fixed ? hy - (r.bot || 0) * k : hy + 1, sh2 = r.fixed ? ((r.top || 0) - (r.bot || 0)) * k : r.top * k;
+  const hill = s && r.fixed && r.bot > 0.05 && !L3 ? `<path d="M0 ${hy} Q ${cx} ${2 * sb - hy} ${W} ${hy}Z" fill="#03060d"/>` : '';
+  const sil = s && !(L3 && L3.found) ? `${hill}<g fill="#03060d"${r.fixed ? ' stroke="#42CFFC" stroke-opacity=".7" stroke-width="1"' : ''}>${shape(s.shape, cx, sb, Math.max(2, deg(Math.atan(WR[s.shape || 'generico'] * s.h / r.dm)) * k), Math.max(1, sh2))}</g>` : '';
+  const TX = (y, txt) => `<text x="14" y="${y}" fill="#ffb3c0" font-family="${FONT}" font-size="14">${txt}</text>`;
+  let out = '';
+  if (r.alt + (r.r || 0) < 0) out = TX(48, `${TG[t][0]} bajo el horizonte a esa hora`);
+  else { if (ty < 0) out += TX(48, `${TG[t][0]} queda ${nf(r.alt - vf * 0.82)}° por encima del encuadre: usa una focal más corta`); if (Math.abs(dAz) > hf / 2) out += TX(ty < 0 ? 68 : 48, `${TG[t][0]} queda ${nf(Math.abs(dAz) - hf / 2)}° a la ${dAz > 0 ? 'derecha' : 'izquierda'} del encuadre`); }
   sv.innerHTML = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
   <rect width="600" height="400" fill="url(#g)"/>${stars}${tgt}
-  <rect y="${hy}" width="600" height="${Hh - hy}" fill="#03060d"/>${sil}
+  <rect y="${hy}" width="600" height="${Hh - hy}" fill="${s && r.fixed && r.top < 0.3 ? '#151b30' : '#03060d'}"/>${sil}
   <path d="M0 ${hy} q60 -6 120 -2 t140 -3 t160 -1 t180 -3 V${hy + 2} H0Z" fill="#03060d"/>${L3 ? L3.svg : ''}
   <text x="14" y="26" fill="#fff" font-family="${FONT}" font-size="15" font-weight="600">${L3 ? 'Vista simulada · ' : ''}${f} mm · ${nf(hf)}° × ${nf(vf)}°</text>${out}`;
   $('vcap').textContent = (s ? `${s.name} a ${nf(r.dm / 1000)} km` : 'Sin sujeto') + ` con ${c.name} a ${f} mm.` + (auto ? ` Vista con tu objetivo más angular: a ${focal()} mm no cabe.` : '') + (L3 ? ` Vista simulada con ${L3.n} edificios de OpenStreetMap y el relieve.` : ' Simulación aproximada: horizonte al 18 % inferior y silueta esquemática.');
@@ -340,7 +347,7 @@ function curPlan() {
     start: new Date(res.d.getTime() - 45 * 6e4).toISOString(), end: new Date(res.d.getTime() + (t === 'mw' || t === 'met' ? 120 : 15) * 6e4).toISOString(),
     lat: +res.la.toFixed(5), lon: +res.lo.toFixed(5), tz,
     note: `Momento clave ${T(res.d)}: ${TG[t][1]} a ${nf(res.alt)}° de altura y azimut ${nf(res.az)}°. ${where} Luz: ${luz(res.sun.alt).toLowerCase()}. Llega 30 minutos antes.`,
-    luna: {tg: t, subj: s ? s.id : '', sname: s ? s.name : p.name, slat: s ? s.lat : res.la, slon: s ? s.lon : res.lo, date: $('lFecha').value, mode: $('lModo').value, alt: +$('lAlt').value, enc: $('lEnc').value, desn: +$('lDesn').value || 0, az: +res.az.toFixed(2), dm: Math.round(res.dm || 0), sunaz: +res.sun.az.toFixed(1), malt: +res.alt.toFixed(2), mwdate: $('lFechaMw').value, hora: +$('lHora').value, evt: t === 'ecl' ? prefs.ecl : t === 'met' ? prefs.met : null, fase: t === 'ecl' ? +$('lFase').value : null}};
+    luna: {tg: t, subj: s ? s.id : '', sname: s ? s.name : p.name, slat: s ? s.lat : res.la, slon: s ? s.lon : res.lo, date: $('lFecha').value, mode: $('lModo').value, alt: +$('lAlt').value, enc: $('lEnc').value, desn: +$('lDesn').value || 0, az: +res.az.toFixed(2), dm: Math.round(res.dm || 0), sunaz: +res.sun.az.toFixed(1), malt: +res.alt.toFixed(2), mwdate: $('lFechaMw').value, hora: +$('lHora').value, evt: t === 'ecl' ? prefs.ecl : t === 'met' ? prefs.met : null, fase: t === 'ecl' ? +$('lFase').value : null, fx: res.fixed ? 1 : 0}};
 }
 const lunaPlan = curPlan;
 $('lSave').addEventListener('click', async () => { if (!lastLuna) return; await put('u-' + Date.now().toString(36), curPlan()); $('msg').textContent = 'Plan guardado en Mis planes'; });
@@ -350,15 +357,38 @@ $('lKml').addEventListener('click', async () => {
   $('msg').textContent = ok ? 'Ábrelo con Google Earth' : 'No se pudo descargar el archivo';
 });
 function drawLuna() {
-  const t = tg(), s = subj(), p = place(), loc = s ? {...s, tz: s.tz || zoneFor(s)} : p;
+  const t = tg(), s = subj(), p = place(), FX = fxOn(), loc = FX ? {lat: FX.lat, lon: FX.lon, tz: zoneFor(FX), name: 'tu punto'} : s ? {...s, tz: s.tz || zoneFor(s)} : p;
+  const AL = m => FX ? fixedRes(s, FX, m) : align(s, m);
   const tz = loc.tz, T = tf(tz), D = df(tz), o = new A.Observer(loc.lat, loc.lon, 30), [name, art] = TG[t];
   const set = (i, v) => { $(i).textContent = v; };
-  let res = null, rows = [], head, title = name, frac = 0, extra = '', rowAttr = 'a', selVal = null, dr = null;
-  if (t === 'moon' || t === 'sun') {
+  let res = null, rows = [], head, title = name, frac = 0, extra = '', rowAttr = 'a', selVal = null, dr = null, noCross = false;
+  if (FX && (t === 'moon' || t === 'sun')) {
+    const date = $('lFecha').value, body = TG[t][2]; if (!date) return;
+    const t0 = midnight(date, tz); let opts = [];
+    if (s) opts = crossDay(body, o, bearing(FX.lat, FX.lon, s.lat, s.lon), t0).filter(x => x.alt > -1).map(x => ({...x, lb: `${T(x.d)} · pasa por el sujeto a ${nf(x.alt)}°`}));
+    else for (const [dir, nm] of [[1, 'Salida'], [-1, 'Puesta']]) { const e = A.SearchRiseSet(body, o, dir, t0, 1); if (e && e.date < new Date(t0.getTime() + 864e5)) opts.push({d: e.date, ...hor(body, e.date, o), lb: `${nm} · ${T(e.date)}`}); }
+    opts.sort((x, y) => x.d - y.d);
+    const okey = t + date + '|' + opts.map(x => x.d.getTime()).join(',');
+    let sel = $('lMomF').value;
+    if (FXS.fT != null) { const nr = opts.map((x, i) => [i, Math.abs(x.d - FXS.fT)]).sort((x, y) => x[1] - y[1])[0]; if (nr && nr[1] < 60 * 6e4) sel = 'c' + nr[0]; else { sel = 'h'; $('lHoraF').value = hm(new Date(FXS.fT), tz); } FXS.fT = null; }
+    else if (FXS.okey !== okey) sel = opts.length ? 'c0' : 'h';
+    FXS.okey = okey;
+    $('lMomF').innerHTML = opts.map((x, i) => `<option value="c${i}">${x.lb}</option>`).join('') + '<option value="h">Hora concreta…</option>';
+    $('lMomF').value = sel; if ($('lMomF').value !== sel) $('lMomF').value = 'h';
+    fxVis();
+    let m;
+    if ($('lMomF').value === 'h') { const [hh, mi] = ($('lHoraF').value || '21:00').split(':').map(Number), d = new Date(t0.getTime() + (hh * 60 + mi) * 6e4); m = {d, ...hor(body, d, o)}; }
+    else m = opts[+$('lMomF').value.slice(1)];
+    res = fixedRes(s, FX, {d: m.d, alt: m.alt, az: m.az, dist: m.dist, body, r: radOf(body, m.dist)}); dr = drift(res, o);
+    title = (t === 'sun' ? 'Sol' : 'Luna') + ' desde tu punto'; rowAttr = 'x'; noCross = !!s && !opts.length;
+    head = ['Fecha', 'Hora', 'Altura', 'Sobre la punta', 'Luz', 'Luna'];
+    rows = s ? nextAligns(body, FX, s, tz, date) : [];
+    if (t === 'sun') extra = ' Nunca mires el sol por el visor con teleobjetivo: encuadra con la pantalla y protege el sensor.';
+  } else if (t === 'moon' || t === 'sun') {
     const date = $('lFecha').value, mode = $('lModo').value, alt = +$('lAlt').value, body = TG[t][2];
     $('lAltv').textContent = nf(alt) + '°'; if (!date) return;
     const tr = track(loc, body, mode, date);
-    const mk = a => { const m = tr && at(tr, a); return m ? align(s, {...m, body, r: radOf(body, m.dist)}) : null; };
+    const mk = a => { const m = tr && at(tr, a); return m ? AL({...m, body, r: radOf(body, m.dist)}) : null; };
     res = mk(alt); if (res) dr = {daz: res.daz, dir: res.dir};
     rows = tr ? ALTS.map(a => [a, mk(a)]).filter(([, r]) => r && !r.bad) : []; selVal = alt;
     head = ['Altura', 'Hora', 'Luz', 'Distancia', name + '/sujeto', 'Ubicación'];
@@ -368,7 +398,7 @@ function drawLuna() {
     const e = curEv('eclipse');
     if (e) {
       const i = +$('lFase').value || 0, ph = e.ph[i] || e.ph[0];
-      const mk = x => { const m = posAt(x[1], o); return m ? align(s, {d: x[1], ...m, r: radOf(m.body, m.dist)}) : null; };
+      const mk = x => { const m = posAt(x[1], o); return m ? AL({d: x[1], ...m, r: radOf(m.body, m.dist)}) : null; };
       res = mk(ph); frac = ph[2]; title = e.title; rowAttr = 'f'; selVal = i;
       if (res) dr = drift(res, o);
       rows = e.ph.map((x, j) => [j, mk(x), x[0]]).filter(([, r]) => r && !r.bad && r.alt > -1);
@@ -385,11 +415,11 @@ function drawLuna() {
       }
       const d = new Date(B.noon.getTime() + +$('lHora').value * 6e4), m = posAt(d, o);
       $('lHorav').textContent = D(d) + ' · ' + T(d);
-      if (m) { res = align(s, {d, ...m, r: 0}); dr = drift(res, o); }
+      if (m) { res = AL({d, ...m, r: 0}); dr = drift(res, o); }
       rowAttr = 'm'; selVal = +$('lHora').value;
       for (let mm = 0; mm < 1440; mm += 30) {
         const dd = new Date(B.noon.getTime() + mm * 6e4), q = posAt(dd, o), sa = hor('Sun', dd, o).alt;
-        if (q && q.alt > 3 && sa < -12) { const r2 = align(s, {d: dd, ...q, r: 0}); if (r2 && !r2.bad) { const mh = hor('Moon', dd, o); r2.moon = mh.alt > 0 ? Math.round(mh.alt) + '°' : 'bajo'; rows.push([mm, r2]); } }
+        if (q && q.alt > 3 && sa < -12) { const r2 = AL({d: dd, ...q, r: 0}); if (r2 && !r2.bad) { const mh = hor('Moon', dd, o); r2.moon = mh.alt > 0 ? Math.round(mh.alt) + '°' : 'bajo'; rows.push([mm, r2]); } }
       }
       head = ['Hora', 'Luz', 'Altura', 'Azimut', 'Luna', 'Distancia', 'Ubicación'];
       const c = cam(), npf = (35 * ap() + 30 * c.sw / c.px * 1000) / focal(), il = A.Illumination('Moon', d).phase_fraction, mup = hor('Moon', d, o).alt > 0;
@@ -409,8 +439,8 @@ function drawLuna() {
   lastLuna = res && !res.bad ? {s, res, t, tz, title} : null;
   for (const id of ['lSave', 'lKml']) $(id).disabled = !lastLuna;
   if (lastLuna) { $('lGcal').href = gcal(curPlan()); $('lSv').href = svUrl(res.la, res.lo, res.az, res.alt); }
-  setTimeout(autoTerr, 0);
-  if (V3D.data && (!lastLuna || V3D.data.key !== lastLuna.res.d.getTime())) { V3D.data = null; }
+  setTimeout(autoTerr, 0); setTimeout(auto3d, 0);
+  if (V3D.data && (!lastLuna || (V3D.data.key !== lastLuna.res.d.getTime() && !lastLuna.res.fixed))) { V3D.data = null; }
   $('lAuto').hidden = !ONLINE || !s || $('lAutoT').checked; $('lAutoL').hidden = !ONLINE; $('lElev').hidden = ONLINE || !lastLuna || !s;
   if (lastLuna && s) $('lElev').href = elevUrl([[s.lat, s.lon], [res.la, res.lo]]);
   $('rAzL').textContent = 'Azimut de ' + art;
@@ -426,20 +456,27 @@ function drawLuna() {
     const mv = s && dr ? res.dm * Math.tan(rad(dr.daz)) : 0;
     const hint = s && s.elev != null && !(+$('lDesn').value) ? ` Ojo: la base del sujeto está a ${s.elev} m sobre el mar; pon en Desnivel cuánto más bajo está tu punto${ONLINE ? ' o pulsa Calcular con el terreno' : ''}.` : '';
     const bart = res.body === 'Sun' ? 'el sol' : res.body === 'Moon' ? 'la luna' : art;
-    const geo = s ? `El sujeto mide ${nf(res.top)}° de alto en el encuadre${res.r ? ` y ${bart} ${nf(2 * res.r, 2)}°` : ''}. Margen: a esa distancia ${bart} se desplaza unos ${Math.round(mv)} m por minuto; si llegas tarde, muévete esa distancia por minuto hacia la ${dr ? dr.dir : 'izquierda'}.` : `${name}: ${nf(res.alt)}° de altura, azimut ${nf(res.az)}°.`;
+    const dAz = res.caz != null ? ((res.az - res.caz + 540) % 360) - 180 : 0, Bt = bart[0].toUpperCase() + bart.slice(1);
+    const rel = res.alt + (res.r || 0) < 0 ? `${Bt} está bajo el horizonte a esa hora.` : Math.abs(dAz) <= (res.r || 0) + 0.3 ? `${Bt} pasa justo por el rumbo del sujeto, ${res.off > (res.r || 0) + 0.2 ? nf(res.off) + '° por encima de la punta' : res.off < -(res.r || 0) ? 'por detrás de él (tapado)' : (bart.startsWith('la') ? 'apoyada' : 'apoyado') + ' en la punta'}.` : `${Bt} queda ${nf(Math.abs(dAz))}° a la ${dAz > 0 ? 'derecha' : 'izquierda'} del sujeto y ${nf(Math.abs(res.alt - (res.top || 0)))}° ${res.alt > (res.top || 0) ? 'por encima' : 'por debajo'} de su punta.`;
+    const geoF = s ? `Desde tu punto, ${esc(s.name.split(' (')[0])} está a ${nf(res.dm / 1000)} km, rumbo ${Math.round(res.caz)}°; su punta a ${nf(res.top)}° de altura (ocupa ${nf(res.top - res.bot)}°). ${res.top < 0 ? 'Estás más alto que el sujeto y lo ves por debajo del horizonte: la luna o el sol nunca se apoyarán en él desde aquí; busca un punto más bajo o más alejado. ' : ''}${rel}${noCross ? ` Ese día ${bart} no pasa por el rumbo del sujeto con el cielo a la vista: abajo tienes las próximas alineaciones.` : ''}` : `${name}: ${nf(res.alt)}° de altura, azimut ${nf(res.az)}°.`;
+    const geo = res.fixed ? geoF : s ? `El sujeto mide ${nf(res.top)}° de alto en el encuadre${res.r ? ` y ${bart} ${nf(2 * res.r, 2)}°` : ''}. Margen: a esa distancia ${bart} se desplaza unos ${Math.round(mv)} m por minuto; si llegas tarde, muévete esa distancia por minuto hacia la ${dr ? dr.dir : 'izquierda'}.` : `${name}: ${nf(res.alt)}° de altura, azimut ${nf(res.az)}°.`;
     set('rNota', `${D(res.d)}. ${geo}` + extra + hint);
   } else {
     for (const i of ['rHora', 'rAz', 'rDist', 'rRatio', 'rLuz', 'rPos']) set(i, '–');
     set('rNota', res && res.bad === 'alto' ? `A esa hora ${art} está a ${nf(res.alt)}°: para alinearlo con el sujeto tendrías que ponerte casi a sus pies. Elige un momento en que esté más bajo (tabla de abajo) o fotografíalo sin sujeto.` + extra : res && res.bad ? `Con este sujeto ${art} queda demasiado bajo: sube la altura, elige otro momento o cambia el encaje.` : t === 'mw' ? 'A esa hora el núcleo no está sobre el horizonte.' : 'En ese momento no está sobre el horizonte.' + extra);
   }
   $('tbh').innerHTML = '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>';
-  $('tbT').textContent = t === 'moon' || t === 'sun' ? 'Todas las opciones de ese día' : t === 'ecl' ? 'Fases del eclipse' : 'A lo largo de la noche';
-  $('tb').innerHTML = rows.map(([v, r, lb]) => {
+  $('tbT').textContent = rowAttr === 'x' ? 'Próximas alineaciones desde tu punto' : t === 'moon' || t === 'sun' ? 'Todas las opciones de ese día' : t === 'ecl' ? 'Fases del eclipse' : 'A lo largo de la noche';
+  $('tbC').textContent = rowAttr === 'x' ? `Días en que ${art} pasa por la punta del sujeto visto desde tu punto (próximos 12 meses). Toca una fila para verla.` : 'Toca una fila para verla en el visor. Con la luna o el sol bajos te alejas más y se ven más grandes respecto al sujeto, pero más obstáculos pueden taparlos.';
+  const Dx = d => d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short'});
+  if (rowAttr === 'x') rows = rows ? rows.map(r => [r.d.getTime(), r]) : null;
+  $('tb').innerHTML = (rows || []).map(([v, r, lb]) => {
+    if (rowAttr === 'x') return `<tr data-x="${v}" class="${res && Math.abs(res.d - v) < 6e4 ? 'sel' : ''}"><td>${Dx(r.d)}</td><td>${T(r.d)}</td><td>${nf(r.alt)}°</td><td>${r.off >= 0 ? '+' : ''}${nf(r.off)}°</td><td>${luz(r.sa)}</td><td>${r.il != null ? Math.round(r.il * 100) + ' %' : '–'}</td></tr>`;
     const c = r.la.toFixed(5) + ',' + r.lo.toFixed(5), loc2 = s ? `<a href="https://www.google.com/maps/search/?api=1&query=${c}" target="_blank" rel="noopener">${c}</a>` : '–', dist = s ? nf(r.dm / 1000) + ' km' : '–', sel = v === selVal ? 'sel' : '';
     if (rowAttr === 'a') return `<tr data-a="${v}" class="${sel}"><td>${nf(v)}°</td><td>${T(r.d)}</td><td>${luz(r.sun.alt)}</td><td>${dist}</td><td>${r.r && s ? Math.round(r.ratio * 100) + ' %' : '–'}</td><td>${loc2}</td></tr>`;
     if (rowAttr === 'f') return `<tr data-f="${v}" class="${sel}"><td>${lb}</td><td>${T(r.d)}</td><td>${luz(r.sun.alt)}</td><td>${nf(r.alt)}°</td><td>${dist}</td><td>${loc2}</td></tr>`;
     return `<tr data-m="${v}" class="${Math.abs(v - selVal) < 15 ? 'sel' : ''}"><td>${T(r.d)}</td><td>${luz(r.sun.alt)}</td><td>${nf(r.alt)}°</td><td>${Math.round(r.az)}°</td><td>${r.moon}</td><td>${dist}</td><td>${loc2}</td></tr>`;
-  }).join('') || `<tr><td colspan="7">Sin opciones con ${art} sobre el horizonte.</td></tr>`;
+  }).join('') || `<tr><td colspan="7">${rowAttr === 'x' ? (!s ? 'Elige un sujeto para buscar alineaciones.' : NX.done ? `Ninguna en los próximos 12 meses: ${art} nunca pasa por la punta del sujeto desde aquí. Prueba otro punto.` : 'Buscando las próximas alineaciones…') : `Sin opciones con ${art} sobre el horizonte.`}</td></tr>`;
   for (const c of document.querySelectorAll('#tb td')) delete c.dataset.l;
   lab();
 }
@@ -447,7 +484,8 @@ $('fLuna').addEventListener('input', drawLuna);
 $('fLuna').addEventListener('change', drawLuna);
 $('tb').addEventListener('click', e => {
   if (e.target.closest('a')) return; const tr = e.target.closest('tr'); if (!tr) return;
-  if (tr.dataset.a) $('lAlt').value = tr.dataset.a; else if (tr.dataset.f) { $('lFase').value = tr.dataset.f; prefs.fase = +tr.dataset.f; } else if (tr.dataset.m) $('lHora').value = tr.dataset.m; else return;
+  if (tr.dataset.x) { const d = new Date(+tr.dataset.x), tz = lastLuna ? lastLuna.tz : place().tz; $('lFecha').value = d.toLocaleDateString('sv-SE', {timeZone: tz}); FXS.fT = d.getTime(); }
+  else if (tr.dataset.a) $('lAlt').value = tr.dataset.a; else if (tr.dataset.f) { $('lFase').value = tr.dataset.f; prefs.fase = +tr.dataset.f; } else if (tr.dataset.m) $('lHora').value = tr.dataset.m; else return;
   drawLuna(); $('visor').scrollIntoView({behavior: 'smooth', block: 'start'});
 });
 $('copy').addEventListener('click', async () => {
@@ -986,7 +1024,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '5.0';
+const VER = '5.1';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1201,8 +1239,8 @@ function L5() { prefs.L = Object.assign({sun: true, moon: true, mw: true, met: t
 function mapTz() { const p = MP.me ? MP.me.getLatLng() : null; return p ? zoneFor({lat: p.lat, lon: p.lng}) : place().tz; }
 function mapInit() {
   if (MP.map || !window.L) return !!MP.map;
-  const p = place();
-  MP.map = L.map('map', {zoomControl: false}).setView([p.lat, p.lon], 13);
+  const p = place(), st = fxOn() || {lat: p.lat, lon: p.lon}; MP.moved = !!fxOn();
+  MP.map = L.map('map', {zoomControl: false}).setView([st.lat, st.lon], 13);
   MP.bases = {
     'Mapa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}),
     'Satélite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar'}),
@@ -1211,9 +1249,10 @@ function mapInit() {
   for (const b of Object.values(MP.bases)) { b.on('tileerror', () => { MP.errs++; tileNote(); }); b.on('tileload', () => { MP.ok++; tileNote(); }); }
   setBase(L5().base, true);
   MP.lay = L.layerGroup().addTo(MP.map);
-  MP.me = L.marker([p.lat, p.lon], {draggable: true, zIndexOffset: 1000, icon: L.divIcon({className: 'pin me', iconSize: [26, 26], iconAnchor: [13, 13]}), title: 'Tu punto de disparo (arrástralo)'}).addTo(MP.map);
+  MP.me = L.marker([st.lat, st.lon], {draggable: true, zIndexOffset: 1000, icon: L.divIcon({className: 'pin me', iconSize: [26, 26], iconAnchor: [13, 13]}), title: 'Tu punto de disparo (arrástralo)'}).addTo(MP.map);
   MP.me.on('drag', () => { MP.moved = true; mapDraw(); });
-  MP.map.on('click', e => { if (MP.mode === 'sub') setMapSubj(e.latlng); else { MP.moved = true; MP.me.setLatLng(e.latlng); mapDraw(); } });
+  MP.me.on('dragend', () => { setShot(MP.me.getLatLng()); mapDraw(); });
+  MP.map.on('click', e => { if (MP.mode === 'sub') setMapSubj(e.latlng); else { MP.moved = true; MP.me.setLatLng(e.latlng); setShot(e.latlng); mapDraw(); } });
   MP.map.on('zoomend', mapDraw);
   MP.map.on('moveend', () => { if (!MP.moving) mapDraw(); });
   return true;
@@ -1323,7 +1362,8 @@ function mapDraw() {
   const set = (i, v) => { $(i).textContent = v; }, rng = (a, b) => a && b ? `${T(a)}–${T(b)}` : '–';
   $('mTv').textContent = T(d);
   $('mDay').textContent = d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short'});
-  $('pTw').innerHTML = [['Civil', rng(tw['r-6'], tw.sr), rng(tw.ss, tw['s-6'])], ['Náutico', rng(tw['r-12'], tw['r-6']), rng(tw['s-6'], tw['s-12'])], ['Astronómico', rng(tw['r-18'], tw['r-12']), rng(tw['s-12'], tw['s-18'])], ['Hora dorada', rng(tw['r-4'], tw.r6), rng(tw.s6, tw['s-4'])], ['Hora azul', rng(tw['r-6'], tw['r-4']), rng(tw['s-4'], tw['s-6'])]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('') + `<tr><td>Ahora</td><td colspan="2">${luz(sun.alt)}</td></tr>`;
+  $('pTw').innerHTML = [['Dorada', rng(tw['r-4'], tw.r6), rng(tw.s6, tw['s-4'])], ['Azul', rng(tw['r-6'], tw['r-4']), rng(tw['s-4'], tw['s-6'])], ['Civil', rng(tw['r-6'], tw.sr), rng(tw.ss, tw['s-6'])], ['Náutico', rng(tw['r-12'], tw['r-6']), rng(tw['s-6'], tw['s-12'])], ['Astro', rng(tw['r-18'], tw['r-12']), rng(tw['s-12'], tw['s-18'])]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+  $('pNow').textContent = '· ahora ' + luz(sun.alt).toLowerCase();
   const azS = t => t ? ` (${Math.round(hor('Sun', t, o).az)}°)` : '', azM = t => t ? ` (${Math.round(hor('Moon', t, o).az)}°)` : '';
   set('mSun', `Azimut ${Math.round(sun.az)}° · altura ${nf(sun.alt)}°`);
   set('pSunRS', `Sale ${tw.sr ? T(tw.sr) + azS(tw.sr) : '–'} · se pone ${tw.ss ? T(tw.ss) + azS(tw.ss) : '–'}`);
@@ -1337,12 +1377,14 @@ function mapDraw() {
   if (s) {
     const km = hav(ll.lat, ll.lng, s.lat, s.lon), bz = bearing(ll.lat, ll.lng, s.lat, s.lon);
     const H = s.h + (+$('lDesn').value || 0), ang = deg(Math.atan(H / (km * 1000))) - deg(km * 1000 * 0.87 / (2 * 6371000));
-    L.polyline([[ll.lat, ll.lng], [s.lat, s.lon]], {color: '#42CFFC', weight: 3, dashArray: '2 6', interactive: false}).addTo(MP.lay);
-    set('mSub', `${nf(km)} km · ${Math.round(bz)}° · ${nf(ang)}° de alto`);
+    const lr = A3.res && Math.abs(A3.res.lat - ll.lat) < 1e-4 && Math.abs(A3.res.lon - ll.lng) < 1e-4 && A3.res.sid === s.id && A3.res.sl === s.lat + ',' + s.lon ? A3.res : null;
+    L.polyline([[ll.lat, ll.lng], [s.lat, s.lon]], {color: lr ? (lr.blk ? '#FC3C4B' : '#2DECC1') : '#42CFFC', weight: lr ? 4 : 3, dashArray: lr && !lr.blk ? null : '2 6', interactive: !!lr}).bindTooltip(lr ? (lr.blk ? 'Tapado: ' + lr.txt : 'Vía libre hasta el sujeto') : '', {sticky: true}).addTo(MP.lay);
+    set('mSub', `${nf(km)} km · ${Math.round(bz)}° · ${nf(ang)}° de alto` + (lr ? (lr.blk ? ' · tapado' : ' · vía libre') : ''));
     const dmn = Math.abs(((moon.az - bz + 540) % 360) - 180), dsn = Math.abs(((sun.az - bz + 540) % 360) - 180);
     $('mSubL').textContent = s.name.split(' (')[0] + (moon.alt > 0 && dmn < 3 ? ' · ¡luna casi alineada!' : sun.alt > -1 && dsn < 3 ? ' · ¡sol casi alineado!' : '');
   } else { set('mSub', 'Ninguno elegido'); $('mSubL').textContent = 'Toca un punto o usa el modo sujeto'; }
   drawChart(TK, d, t0, tz);
+  mapThumb();
 }
 function drawChart(TK, d, t0, tz) {
   const el = $('mChart'), H = 86, W = fitW('mChart', H), x = m => m / 1440 * W, y = a => H / 2 - 4 - a / 90 * (H / 2 - 8), Ls = L5();
@@ -1382,7 +1424,7 @@ $('mPrev').addEventListener('click', () => shiftDay(-1));
 $('mDay').addEventListener('click', () => { const i = $('mFecha'); try { i.showPicker(); } catch (e) { i.focus(); i.click(); } });
 $('mNext').addEventListener('click', () => shiftDay(1));
 $('mNow').addEventListener('click', () => { const tz = mapTz(), n = new Date(); $('mFecha').value = n.toLocaleDateString('sv-SE', {timeZone: tz}); $('mT').value = Math.round((n - midnight($('mFecha').value, tz)) / 6e4); mapDraw(); });
-$('mPlace').addEventListener('click', () => { const p = place(); MP.me.setLatLng([p.lat, p.lon]); MP.map.setView([p.lat, p.lon], 13); mapDraw(); });
+$('mPlace').addEventListener('click', () => { const p = place(); MP.me.setLatLng([p.lat, p.lon]); setShot({lat: p.lat, lon: p.lon}); MP.map.setView([p.lat, p.lon], 13); mapDraw(); });
 $('mPlan').addEventListener('click', () => {
   if (!lastLuna) { toast('Primero calcula un plan en Plan.'); return; }
   const r = lastLuna.res, tz = lastLuna.tz, ds = r.d.toLocaleDateString('sv-SE', {timeZone: tz});
@@ -1403,7 +1445,10 @@ $('mSearchX').addEventListener('click', () => { $('mSearch').hidden = true; });
 $('mLos').addEventListener('click', () => { $('mGeoBox').hidden = false; });
 $('mGeoX').addEventListener('click', () => { $('mGeoBox').hidden = true; });
 $('pnls').addEventListener('scroll', () => { const p = $('pnls'), i = Math.round(p.scrollLeft / (p.firstElementChild.offsetWidth + 8)); [...$('pdots').children].forEach((d, k) => d.classList.toggle('on', k === i)); }, {passive: true});
-$('pdots').innerHTML = [...$('pnls').children].map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
+$('pdots').innerHTML = [...$('pnls').children].map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('') + '<b id="pTog" aria-label="Ocultar o mostrar los paneles"></b>';
+const pnlMin = () => { $('pnls').classList.toggle('min', !!prefs.pmin); $('pTog').textContent = prefs.pmin ? '▾' : '▴'; };
+$('pdots').addEventListener('click', () => { prefs.pmin = !prefs.pmin; savePrefs(); pnlMin(); setTimeout(() => MP.map && MP.map.invalidateSize(), 50); });
+pnlMin();
 /* capas */
 const LAYERS = [['sun', '#ffd27a', 'Sol', 'Salida, puesta, trayectoria y posición'], ['moon', '#e9eefb', 'Luna', 'Salida, puesta, trayectoria y posición'], ['mw', '#b48cff', 'Vía Láctea', 'Centro galáctico con cielo oscuro'], ['met', '#7fd4ff', 'Lluvia de meteoros', 'Radiante de la lluvia activa esos días'], ['ecl', '#FC3C4B', 'Eclipse', 'Dirección del máximo si hay eclipse ese día'], ['tw', '#3553b0', 'Crepúsculos', 'Franjas de luz en el gráfico de 24 h'], ['sh', '#0b0c14', 'Sombra', 'Longitud de la sombra de un objeto']];
 function layersUI() {
@@ -1569,7 +1614,7 @@ async function geocode(q) {
 /* --- mapa: GPS, búsqueda y guardar lugar --- */
 $('mGps').addEventListener('click', async () => {
   $('mNote').textContent = 'Buscando tu posición…';
-  try { const p = await gpsPos(); MP.me.setLatLng([p.lat, p.lon]); MP.map.setView([p.lat, p.lon], 15); $('mNote').textContent = `Posición GPS con ±${Math.round(p.acc)} m de precisión.`; mapDraw(); }
+  try { const p = await gpsPos(); MP.me.setLatLng([p.lat, p.lon]); setShot({lat: p.lat, lon: p.lon}); MP.map.setView([p.lat, p.lon], 15); $('mNote').textContent = `Posición GPS con ±${Math.round(p.acc)} m de precisión.`; mapDraw(); }
   catch (e) { $('mNote').textContent = GPS_NO; }
 });
 async function mapSearch() {
@@ -1673,7 +1718,7 @@ $('l3d').addEventListener('click', async () => {
   const rad2 = Math.max(25, Math.min(350, r.dm * Math.tan(rad(Math.min(hf, 60) / 2)) * 1.15));
   $('lLosR').textContent = 'Cargando relieve y edificios de OpenStreetMap…';
   try {
-    const far = dest(s.lat, s.lon, r.az, 250), lc = await losCheck({lat: r.la, lon: r.lo}, s, false);
+    const far = dest(s.lat, s.lon, r.caz != null ? r.caz : r.az, 250), lc = await losCheck({lat: r.la, lon: r.lo}, s, false);
     const els = await osmCorridor({lat: r.la, lon: r.lo}, {lat: far[0], lon: far[1]}, Math.round(rad2));
     V3D.data = {from: {lat: r.la, lon: r.lo}, s, els, lc, key: r.d.getTime()};
     drawLuna();
@@ -1694,7 +1739,7 @@ function build3d(r, k, hy, cx, hf) {
   const D3 = V3D.data; if (!D3 || !r || Math.abs(D3.from.lat - r.la) > 1e-4 || Math.abs(D3.from.lon - r.lo) > 1e-4) return null;
   const {lc, els, s} = D3, [P] = enu(D3.from.lat, D3.from.lon), kc = 0.87 / (2 * 6371000), eye = lc.eye;
   const [sx, sy] = P(s.lat, s.lon);
-  const proj = (x, y, z) => { const d = Math.hypot(x, y); if (d < 3) return null; const az = (deg(Math.atan2(x, y)) + 360) % 360, da = ((az - r.az + 540) % 360) - 180; if (Math.abs(da) > hf / 2 + 6) return null; const along = d * Math.cos(rad(da)); const g = lc.gAt(Math.max(0, along)); return {x: cx + da * k, yb: hy - deg(Math.atan((g - eye - kc * d * d) / d)) * k, yt: hy - deg(Math.atan((g + z - eye - kc * d * d) / d)) * k, d}; };
+  const proj = (x, y, z) => { const d = Math.hypot(x, y); if (d < 3) return null; const az = (deg(Math.atan2(x, y)) + 360) % 360, da = ((az - (r.caz != null ? r.caz : r.az) + 540) % 360) - 180; if (Math.abs(da) > hf / 2 + 6) return null; const along = d * Math.cos(rad(da)); const g = lc.gAt(Math.max(0, along)); return {x: cx + da * k, yb: hy - deg(Math.atan((g - eye - kc * d * d) / d)) * k, yt: hy - deg(Math.atan((g + z - eye - kc * d * d) / d)) * k, d}; };
   const shapes = []; let found = false;
   for (const e of els) {
     if (e.type !== 'way' || !e.geometry || e.geometry.length < 3) continue;
@@ -1879,7 +1924,7 @@ const IC = {
   gear: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   open: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
-  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'};
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'};
 function icon(n) { return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || IC.plan}</svg>`; }
 function paintIcons(root = document) {
   for (const el of root.querySelectorAll('[data-ic]:not([data-icd])')) {
@@ -1917,7 +1962,7 @@ const b64e = s => { let b = ''; for (const c of new TextEncoder().encode(s)) b +
 const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 function planLink(p) {
   const l = p.luna || {}, s = items('subj').find(x => x.id === l.subj) || (l.sname && l.slat != null ? {name: l.sname, lat: l.slat, lon: l.slon} : null);
-  const o = {v: 1, ty: p.type, ti: p.title, t: p.t, tz: p.tz, la: p.lat, lo: p.lon, no: p.note, tg: l.tg, d: l.date, mo: l.mode, al: l.alt, en: l.enc, ds: l.desn, mw: l.mwdate, ho: l.hora, ev: l.evt, fa: l.fase};
+  const o = {v: 1, ty: p.type, ti: p.title, t: p.t, tz: p.tz, la: p.lat, lo: p.lon, no: p.note, tg: l.tg, d: l.date, mo: l.mode, al: l.alt, en: l.enc, ds: l.desn, mw: l.mwdate, ho: l.hora, ev: l.evt, fa: l.fase, fx: l.fx || (p.type === 'mapa' ? 1 : null)};
   if (s) o.s = {n: s.name, la: s.lat, lo: s.lon, h: s.h, e: s.elev, sh: s.shape};
   for (const k of Object.keys(o)) if (o[k] == null || o[k] === '') delete o[k];
   return PEP_URL + '?plan=' + b64e(JSON.stringify(o));
@@ -1938,7 +1983,7 @@ async function importPlan(raw) {
   const tz = o.tz || zoneFor({lat: o.la, lon: o.lo}), d = new Date(o.t), ob = new A.Observer(o.la, o.lo, 30);
   const body = o.tg === 'sun' ? 'Sun' : 'Moon', bh = hor(body, d, ob);
   const p = {kind: 'plan', type: o.ty || 'mapa', title: o.ti || 'Plan importado', t: d.toISOString(), start: new Date(d.getTime() - 45 * 6e4).toISOString(), end: new Date(d.getTime() + 30 * 6e4).toISOString(), lat: +o.la, lon: +o.lo, tz, note: o.no || '',
-    luna: {tg: o.tg || 'moon', subj: sid, sname: o.s ? o.s.n : '', slat: o.s ? o.s.la : null, slon: o.s ? o.s.lo : null, date: o.d, mode: o.mo, alt: o.al, enc: o.en, desn: o.ds || 0, mwdate: o.mw, hora: o.ho, evt: o.ev, fase: o.fa,
+    luna: {tg: o.tg || 'moon', subj: sid, sname: o.s ? o.s.n : '', slat: o.s ? o.s.la : null, slon: o.s ? o.s.lo : null, date: o.d, mode: o.mo, alt: o.al, enc: o.en, desn: o.ds || 0, mwdate: o.mw, hora: o.ho, evt: o.ev, fase: o.fa, fx: o.fx || 0,
       az: +(o.s ? bearing(o.la, o.lo, o.s.la, o.s.lo) : bh.az).toFixed(2), dm: o.s ? Math.round(hav(o.la, o.lo, o.s.la, o.s.lo) * 1000) : 0, sunaz: +hor('Sun', d, ob).az.toFixed(1), malt: +bh.alt.toFixed(2)}};
   const id = 'u-' + Date.now().toString(36); await put(id, p);
   return {...p, id};
@@ -1947,6 +1992,7 @@ function openPlan(p) {
   const l = p.luna || {};
   if (l.subj !== undefined) prefs.subj = l.subj === '' ? '' : items('subj').find(s => s.id === l.subj) ? l.subj : prefs.subj;
   if (l.desn != null) $('lDesn').value = l.desn;
+  if (l.fx || p.type === 'mapa') { if (isFinite(p.lat)) setShot({lat: p.lat, lon: p.lon}); FXS.fT = new Date(p.t).getTime(); } else if (p.type === 'luna') prefs.pmode = 'auto';
   if (p.type === 'luna') {
     if (l.alt != null) $('lAlt').value = l.alt; if (l.enc) $('lEnc').value = l.enc;
     goPlan({tg: l.tg || 'moon', date: l.date, mode: l.mode, mwdate: l.mwdate, hora: l.tg === 'mw' || l.tg === 'met' ? l.hora : null, ecl: l.tg === 'ecl' ? l.evt : null, fase: l.fase, met: l.tg === 'met' ? l.evt : null});
@@ -1970,6 +2016,123 @@ async function startPlanParam() {
   try { const p = await importPlan(q); openPlan(p); } catch (e) { toast('El enlace de plan no es válido.', 6000); }
 }
 
+/* ================= v5.1: punto de disparo fijo, obstáculos y 3D automáticos ================= */
+const FXS = {fT: null, okey: ''};
+function fxOn() { return prefs.pmode === 'fijo' && prefs.shot && isFinite(prefs.shot.lat) ? prefs.shot : null; }
+function setShot(ll) { prefs.shot = {lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5)}; prefs.pmode = 'fijo'; savePrefs(); }
+const hm = (d, tz) => d.toLocaleTimeString('es-ES', {timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false});
+function fxVis() {
+  const t = tg(), fx = !!fxOn(), rs = t === 'moon' || t === 'sun';
+  for (const b of $('lPm').children) b.classList.toggle('on', b.dataset.pm === (fx ? 'fijo' : 'auto'));
+  document.querySelectorAll('#fLuna .nfx').forEach(e => { e.hidden = fx || (e.classList.contains('rs') && !rs) || (e.classList.contains('dk') && !(rs || t === 'ecl')); });
+  $('lMomF').closest('label').hidden = !(fx && rs);
+  $('lHoraF').closest('label').hidden = !(fx && rs && $('lMomF').value === 'h');
+  const F = fxOn(), s = subj();
+  $('lFxP').hidden = !F;
+  if (F) $('lFxP').innerHTML = `Tu punto: <b>${F.lat.toFixed(5)}, ${F.lon.toFixed(5)}</b>${s ? ` · ${nf(hav(F.lat, F.lon, s.lat, s.lon))} km del sujeto, rumbo ${Math.round(bearing(F.lat, F.lon, s.lat, s.lon))}°` : ''}. <a href="#mapa">Moverlo en el mapa</a>`;
+}
+$('lPm').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pm === 'fijo') { if (!prefs.shot) { const ll = MP.me ? MP.me.getLatLng() : {lat: place().lat, lng: place().lon}; setShot(ll); } prefs.pmode = 'fijo'; }
+  else prefs.pmode = 'auto';
+  savePrefs(); FXS.okey = ''; tgUI(); drawLuna();
+});
+$('lMomF').addEventListener('change', () => { fxVis(); });
+// momentos del día en que el astro cruza el rumbo hacia el sujeto
+function crossDay(body, o, bz, t0) {
+  const out = []; let prev = null;
+  for (let m = 0; m <= 1440; m += 6) {
+    const d = new Date(t0.getTime() + m * 6e4), h = hor(body, d, o), df = ((h.az - bz + 540) % 360) - 180;
+    if (prev && Math.sign(df) !== Math.sign(prev.df) && Math.abs(df) < 20 && Math.abs(prev.df) < 20) {
+      let lo = prev.d.getTime(), hi = d.getTime(), dl = prev.df;
+      for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2, hh = hor(body, new Date(mid), o), dm = ((hh.az - bz + 540) % 360) - 180; if (Math.sign(dm) === Math.sign(dl)) { lo = mid; dl = dm; } else hi = mid; }
+      const tt = new Date((lo + hi) / 2), hh = hor(body, tt, o); out.push({d: tt, alt: hh.alt, az: hh.az, dist: hh.dist});
+    }
+    prev = {d, df};
+  }
+  return out;
+}
+function fxGeom(F, s) {
+  const D = hav(F.lat, F.lon, s.lat, s.lon) * 1000, desn = +$('lDesn').value || 0, kc = deg(D * 0.87 / (2 * 6371000));
+  return {D, bz: bearing(F.lat, F.lon, s.lat, s.lon), top: deg(Math.atan((s.h + desn) / D)) - kc, bot: deg(Math.atan(desn / D)) - kc};
+}
+function fixedRes(s, F, m) {
+  const sun = hor('Sun', m.d, new A.Observer(F.lat, F.lon, 30)), r = m.r != null ? m.r : m.body ? radOf(m.body, m.dist) : 0;
+  if (!s) return {...m, r, la: F.lat, lo: F.lon, dm: 0, sun, nosub: true, fixed: true};
+  const g = fxGeom(F, s);
+  return {...m, r, top: g.top, bot: g.bot, dm: g.D, la: F.lat, lo: F.lon, sun, caz: g.bz, fixed: true, off: m.alt - g.top, ratio: r > 0 ? 2 * r / Math.max(0.01, g.top - g.bot) : 0};
+}
+// próximas alineaciones desde el punto fijo (se calcula en segundo plano)
+const NX = {key: '', rows: [], done: false, run: 0};
+function nextAligns(body, F, s, tz, date) {
+  const desn = +$('lDesn').value || 0, key = [body, F.lat, F.lon, s.id, s.lat, s.lon, s.h, desn, date].join('|');
+  if (NX.key === key) return NX.done ? NX.rows : null;
+  NX.key = key; NX.rows = []; NX.done = false; const run = ++NX.run;
+  const g = fxGeom(F, s), o = new A.Observer(F.lat, F.lon, 30), t0 = midnight(date, tz);
+  (async () => {
+    for (let i = 0; i < 400 && NX.rows.length < 12; i++) {
+      if (i % 10 === 0) await new Promise(r => setTimeout(r, 0));
+      if (run !== NX.run) return;
+      for (const x of crossDay(body, o, g.bz, new Date(t0.getTime() + i * 864e5))) {
+        const r0 = radOf(body, x.dist);
+        if (x.alt > -0.6 && Math.abs(x.alt - g.top) <= r0 + 0.6) NX.rows.push({...x, off: x.alt - g.top, sa: hor('Sun', x.d, o).alt, il: body === 'Moon' ? A.Illumination('Moon', x.d).phase_fraction : null});
+      }
+    }
+    if (run !== NX.run) return;
+    NX.done = true; if (cur === 'luna') drawLuna();
+  })();
+  return null;
+}
+// el mapa manda la fecha y la hora al plan cuando se trabaja desde un punto fijo
+function syncFromMap() {
+  if (!fxOn() || !$('mFecha').value) return;
+  const {d, ds, tz} = mapTime(), t = tg();
+  if (t === 'moon' || t === 'sun') { $('lFecha').value = ds; FXS.fT = d.getTime(); }
+  else if (t === 'mw') { const nd = new Date(d.getTime() - 12 * 36e5).toLocaleDateString('sv-SE', {timeZone: tz}); $('lFechaMw').value = nd; const B = tmBase(); if (B) { $('lHora').value = Math.max(0, Math.min(1435, Math.round((d - B.noon) / 6e4 / 5) * 5)); prefs.tmKey = B.key; } }
+}
+// obstáculos y vista 3D automáticos
+const A3 = {t: null, key: '', busy: false, res: null};
+function auto3d() {
+  if (!ONLINE || !lastLuna || !lastLuna.s) return;
+  const r = lastLuna.res, s = lastLuna.s, c = cam(), hf = 2 * deg(Math.atan(c.sw / 2 / focal())), caz = r.caz != null ? r.caz : r.az;
+  const key = [r.la.toFixed(4), r.lo.toFixed(4), s.id, s.lat, s.lon, s.h, Math.round(caz / 3), Math.round(hf / 5)].join('|');
+  if (key === A3.key) return;
+  clearTimeout(A3.t);
+  A3.t = setTimeout(async () => {
+    if (A3.busy) { A3.t = setTimeout(auto3d, 1500); return; }
+    A3.busy = true; A3.key = key; const from = {lat: r.la, lon: r.lo};
+    $('lLosR').textContent = 'Comprobando obstáculos y preparando la vista 3D…';
+    try {
+      const lc = await losCheck(from, s, true); OBS.last = lc;
+      A3.res = {lat: from.lat, lon: from.lon, sid: s.id, sl: s.lat + ',' + s.lon, blk: !!lc.blk, txt: lc.blk ? `${lc.blk.kind} a ${lc.blk.x < 1000 ? Math.round(lc.blk.x) + ' m' : nf(lc.blk.x / 1000) + ' km'}` : ''};
+      $('lLosR').innerHTML = `<b class="${lc.blk ? 'bad' : 'good'}">${lc.blk ? 'Hay un obstáculo' : 'Vía libre'}</b> · ` + losText(lc, s);
+      const rad2 = Math.max(25, Math.min(350, r.dm * Math.tan(rad(Math.min(hf, 60) / 2)) * 1.15)), far = dest(s.lat, s.lon, caz, 250);
+      const els = await osmCorridor(from, {lat: far[0], lon: far[1]}, Math.round(rad2));
+      V3D.data = {from, s, els, lc, key: r.d.getTime()};
+      if (lastLuna && Math.abs(lastLuna.res.la - from.lat) < 1e-4) { drawLuna(); if (cur === 'mapa') { mapDraw(); } }
+    } catch (e) { A3.key = ''; $('lLosR').textContent = 'No se pudo comprobar ahora (servicio ocupado). Pulsa Obstáculos o Vista 3D para reintentarlo.'; }
+    A3.busy = false;
+  }, 1200);
+}
+// vista previa en miniatura sobre el mapa
+const TH = {t: null};
+function mapThumb() {
+  clearTimeout(TH.t);
+  const F = fxOn(), s = subj();
+  if (!F || !s || cur !== 'mapa') { $('mThumbB').hidden = true; return; }
+  TH.t = setTimeout(() => {
+    try {
+      syncFromMap(); drawLuna();
+      const r = lastLuna && lastLuna.res;
+      $('mThumb').innerHTML = $('visor').innerHTML.replace(/id="(\w+)"/g, 'id="th$1"').replace(/url\(#(\w+)\)/g, 'url(#th$1)');
+      const lo = A3.res && Math.abs(A3.res.lat - F.lat) < 1e-4 && Math.abs(A3.res.lon - F.lon) < 1e-4 && A3.res.sid === s.id ? (A3.res.blk ? ' · tapado' : ' · libre') : '';
+      $('mThumbL').textContent = r ? `${tf(lastLuna.tz)(r.d)} · ${TG[lastLuna.t][0]} ${nf(r.alt)}°${lo}` : 'Vista previa';
+      $('mThumbB').hidden = false;
+    } catch (e) { console.error(e); }
+  }, 350);
+}
+$('mThumbB').addEventListener('click', () => { location.hash = 'luna'; });
+
 /* ================= navegación ================= */
 const VIEWS = {
   luna: ['luna', 'luna', 'Plan', 'Luna, sol, eclipse, Vía Láctea o meteoros sobre tu sujeto'],
@@ -1991,8 +2154,12 @@ const VIEWS = {
 const SUBS = {efem: [['efemerides', 'Día'], ['ra', 'Visor RA']], calc: [['pdc', 'Profundidad de campo'], ['exposicion', 'Exposición'], ['campo', 'Campo de visión'], ['timelapse', 'Timelapse'], ['trazas', 'Trazas y polar']], mine: [['planes', 'Planes'], ['equipo', 'Equipo'], ['lugares', 'Lugares'], ['sujetos', 'Puntos de interés']]};
 const GEAR = ['luna', 'pdc', 'exposicion', 'campo', 'timelapse', 'trazas'];
 let cur = 'luna';
+let lastView = '';
 function route() {
-  const h = location.hash.slice(1), v = VIEWS[h] ? h : 'mapa'; cur = v;
+  const h = location.hash.slice(1), v = VIEWS[h] ? h : 'mapa';
+  if (v === 'luna' && lastView === 'mapa') syncFromMap();
+  cur = v; lastView = v;
+  for (const a of document.querySelectorAll('#actbar a')) a.classList.toggle('on', a.getAttribute('href') === '#' + v);
   if (NAV[NAV.length - 1] !== v) NAV.push(v); if (NAV.length > 30) NAV.shift();
   document.body.classList.toggle('home', v === 'mapa');
   $('gear').hidden = true; $('gearChip').hidden = !GEAR.includes(v);
@@ -2021,6 +2188,7 @@ const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Madrid'}
 $('eFecha').value = today; $('hgFecha').value = today; $('poF').value = today; $('poH').value = '23:00';
 try { const fm = A.SearchMoonPhase(180, new Date(), 40); if (fm) $('lFecha').value = fm.date.toLocaleDateString('sv-SE', {timeZone: 'Europe/Brussels'}); } catch (e) {}
 $('ver').textContent = 'v' + VER; expoUI(); calUI(); $('hgIso').innerHTML = opts(ISOS.slice(0, 15), v => v, 1600); gearUI(); lunaUI(); efemUI();
+try { if (!sessionStorage.getItem('pepS')) { sessionStorage.setItem('pepS', '1'); if (!/[?&]plan=/.test(location.search) && location.hash && location.hash !== '#mapa') history.replaceState(null, '', location.pathname + location.search + '#mapa'); } } catch (e) {}
 route();
 gpsStart();
 startPlanParam();

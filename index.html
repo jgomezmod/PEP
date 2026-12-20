@@ -23,7 +23,7 @@ pre,.scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <link rel="stylesheet" href="leaflet.css">
-<link rel="stylesheet" href="app.css?v=5.0">
+<link rel="stylesheet" href="app.css?v=5.1">
 </head>
 <body>
 <header id="appbar" class="appbar">
@@ -50,18 +50,22 @@ pre,.scroll{overflow-x:auto}
 </div>
 <form id="fLuna" class="panel" autocomplete="off">
 <label>Sujeto<select id="lSuj"></select></label>
+<div class="seg segi" id="lPm" role="group" aria-label="Punto de disparo"><button type="button" data-pm="auto" data-ic="spark" data-l="PEP busca dónde ponerte"></button><button type="button" data-pm="fijo" data-ic="camera" data-l="Desde mi punto"></button></div>
+<p class="cap" id="lFxP" hidden></p>
 <div class="row rs">
 <label>Fecha<input id="lFecha" type="date" value="2026-12-24"></label>
-<label>Momento<select id="lModo"><option value="rise">Salida</option><option value="set">Puesta</option></select></label>
+<label class="nfx">Momento<select id="lModo"><option value="rise">Salida</option><option value="set">Puesta</option></select></label>
+<label class="fxm" hidden>Momento<select id="lMomF"></select></label>
 </div>
-<label class="rs">Altura sobre el horizonte: <output id="lAltv"></output><input id="lAlt" type="range" min="0.5" max="8" step="0.1" value="1.5"></label>
+<label class="fxh" hidden>Hora<input id="lHoraF" type="time" step="60" value="21:00"></label>
+<label class="rs nfx">Altura sobre el horizonte: <output id="lAltv"></output><input id="lAlt" type="range" min="0.5" max="8" step="0.1" value="1.5"></label>
 <label class="ec" hidden>Eclipse<select id="lEcl"></select></label>
 <label class="ec" hidden>Fase<select id="lFase"></select></label>
 <label class="mt" hidden>Lluvia de meteoros<select id="lMet"></select></label>
 <label class="mw" hidden>Noche del<input id="lFechaMw" type="date"></label>
 <label class="tm" hidden>Hora: <output id="lHorav"></output><input id="lHora" type="range" min="0" max="1435" step="5" value="600"></label>
 <div class="row">
-<label class="dk">Encaje<select id="lEnc"><option value="apoyada">Apoyado en la punta</option><option value="centro">Punta en el centro</option></select></label>
+<label class="dk nfx">Encaje<select id="lEnc"><option value="apoyada">Apoyado en la punta</option><option value="centro">Punta en el centro</option></select></label>
 <label>Desnivel (m)<input id="lDesn" type="number" step="1" value="0" title="Cuántos metros más baja está tu posición que la base del sujeto"></label>
 </div>
 <label id="lAutoL" class="chk" hidden><input id="lAutoT" type="checkbox" checked> Calcular el desnivel automáticamente con el terreno</label>
@@ -93,7 +97,7 @@ pre,.scroll{overflow-x:auto}
 <p class="cap" id="lLosR"></p>
 <p class="cap" id="rNota"></p>
 <h2 id="tbT">Todas las opciones de ese día</h2>
-<p class="cap">Toca una fila para verla en el visor. Con la luna o el sol bajos te alejas más y se ven más grandes respecto al sujeto, pero más obstáculos pueden taparlos.</p>
+<p class="cap" id="tbC">Toca una fila para verla en el visor. Con la luna o el sol bajos te alejas más y se ven más grandes respecto al sujeto, pero más obstáculos pueden taparlos.</p>
 <table class="stack"><thead id="tbh"></thead><tbody id="tb"></tbody></table>
 <div class="two">
 <svg id="plano" viewBox="0 0 400 400" role="img" aria-label="Plano con el norte arriba"></svg>
@@ -146,7 +150,7 @@ pre,.scroll{overflow-x:auto}
 <!-- MAPA (pantalla principal) -->
 <section id="v-mapa" class="view mapview" hidden>
 <div class="pnls" id="pnls">
-<div class="pc"><h4>Crepúsculos</h4><table class="tw" id="pTw"></table></div>
+<div class="pc"><h4>Crepúsculos <span id="pNow" class="mut"></span></h4><table class="tw" id="pTw"></table></div>
 <div class="pc"><h4 data-ic="sun" data-l="Sol"></h4><b id="mSun">–</b><p id="pSunRS"></p><p class="mut">Sombra de 1 m: <span id="mShadow">–</span></p></div>
 <div class="pc"><h4 data-ic="moon" data-l="Luna"></h4><b id="mMoon">–</b><p id="pMoonRS"></p></div>
 <div class="pc"><h4 data-ic="mw" data-l="Vía Láctea"></h4><b id="mCore">–</b><p id="pMw"></p></div>
@@ -156,6 +160,7 @@ pre,.scroll{overflow-x:auto}
 <div class="pdots" id="pdots"></div>
 <div class="mapwrap">
 <div id="map"></div>
+<button type="button" id="mThumbB" class="thumb" hidden aria-label="Abrir la vista previa en el Plan"><svg id="mThumb" viewBox="0 0 600 400"></svg><span id="mThumbL"></span></button>
 <div class="fabs fl">
 <button type="button" class="fab" id="mSearchB" data-ic="search" aria-label="Buscar un sitio"></button>
 <button type="button" class="fab" id="mPlace" data-ic="home" aria-label="Ir a mi lugar"></button>
@@ -201,7 +206,7 @@ pre,.scroll{overflow-x:auto}
 
 <!-- MÁS -->
 <section id="v-mas" class="view" hidden>
-<div class="brand"><img src="icon-192.png" alt="" width="52" height="52"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v5.0</em></span></div></div>
+<div class="brand"><img src="icon-192.png" alt="" width="52" height="52"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v5.1</em></span></div></div>
 <div class="grid" id="masGrid"></div>
 </section>
 
@@ -390,7 +395,7 @@ pre,.scroll{overflow-x:auto}
 
 <script src="astronomy.browser.min.js"></script>
 <script src="leaflet.js"></script>
-<script src="app.js?v=5.0"></script>
+<script src="app.js?v=5.1"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>
