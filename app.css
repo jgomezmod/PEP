@@ -197,3 +197,15 @@ b.good{color:#2DECC1}b.bad{color:#ff9aa5}
 #mSubBox .row2{align-items:flex-end}
 
 .hbtn{background:none;border:0;padding:0;min-height:0;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+
+.eq li span{min-width:0}
+.eq li div{flex-wrap:wrap;max-width:100%}
+.eq .tb.sm.ico{min-width:42px;padding:0 10px}
+#ovF button{white-space:nowrap;padding:2px 6px}
+.eq.ov{overflow-x:hidden}
+.eq li div{gap:5px}
+.eq li .tb.sm{padding:0 9px;gap:5px;font-size:13px;min-height:38px}
+.eq li .tb.sm.ico{min-width:38px;padding:0 9px}
+.eq.ov li > div{flex-wrap:nowrap;width:100%}
+.eq.ov li > div .tb.sm{flex:1 1 0;min-width:0;justify-content:center;padding:0 4px;overflow:hidden;white-space:nowrap}
+.eq.ov li > div .tb.sm.ico{flex:0 0 38px;padding:0}

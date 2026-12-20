@@ -725,8 +725,8 @@ function drawEquipo() {
   const pp = place(), kinds = EQK[cur] || ['cam', 'lens'];
   const ov = `<div class="eq ov"><h3>Buscar puntos de interés</h3>` + (ONLINE
     ? `<p class="cap">Busca en OpenStreetMap los lugares más destacados: catedrales, iglesias, castillos, torres, faros y cimas (15 km; cimas hasta 30 km). Si OpenStreetMap no tiene la altura, la busco en Wikipedia; si tampoco está, la estimo (≈) y puedes corregirla después.</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p>`
-      + (ovRes.length ? `<div class="seg" id="ovF">${[['all', 'Todo'], ['edif', 'Edificios'], ['torre', 'Torres'], ['cima', 'Cimas']].map(([v, l]) => `<button type="button" data-ovf="${v}" class="${(prefs.ovF || 'all') === v ? 'on' : ''}">${l} · ${v === 'all' ? ovRes.length : ovRes.filter(o => o.cat === v).length}</button>`).join('')}</div>` : '')
-      + `<ul>${ovRes.map((o, i) => [o, i]).filter(([o]) => !prefs.ovF || prefs.ovF === 'all' || o.cat === prefs.ovF).map(([o, i]) => `<li><span>${esc(o.name)}<small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : `<button type="button" class="hbtn" data-ovh="${i}" aria-label="Corregir la altura">${(o.est ? '≈' : '') + Math.round(o.h)} m de alto${o.src ? ` (${o.src === 'tú' ? 'puesta por ti' : o.src}${o.how === 'texto' ? ', del texto' : ''})` : ''} ✎</button>`} · a ${nf(o.km)} km</small></span><div><button type="button" class="tb sm" data-ovp="${i}" data-ic="plan" data-l="Plan"></button><button type="button" class="tb sm" data-ovm="${i}" data-ic="map" data-l="Mapa"></button><button type="button" class="tb sm" data-ov="${i}" data-ic="save" data-l="Guardar"></button>${o.url ? `<a class="tb sm" href="${esc(o.url)}" target="_blank" rel="noopener" data-ic="link" data-l="Wikipedia"></a>` : ''}${o.cat !== 'cima' ? `<a class="tb sm" href="https://www.google.com/search?q=${encodeURIComponent('qué altura tiene ' + o.name + (o.city ? ' ' + o.city : ''))}" target="_blank" rel="noopener" data-ic="search" data-l="Google"></a>` : ''}</div></li>`).join('')}</ul>`
+      + (ovRes.length ? `<div class="seg" id="ovF">${[['all', 'Todo'], ['edif', 'Edificios'], ['torre', 'Torres'], ['cima', 'Cimas']].map(([v, l]) => `<button type="button" data-ovf="${v}" class="${(prefs.ovF || 'all') === v ? 'on' : ''}">${l} ${v === 'all' ? ovRes.length : ovRes.filter(o => o.cat === v).length}</button>`).join('')}</div>` : '')
+      + `<ul>${ovRes.map((o, i) => [o, i]).filter(([o]) => !prefs.ovF || prefs.ovF === 'all' || o.cat === prefs.ovF).map(([o, i]) => `<li><span>${esc(o.name)}<small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : `<button type="button" class="hbtn" data-ovh="${i}" aria-label="Corregir la altura">${(o.est ? '≈' : '') + Math.round(o.h)} m de alto${o.src ? ` (${o.src === 'tú' ? 'puesta por ti' : o.src}${o.how === 'texto' ? ', del texto' : ''})` : ''} ✎</button>`} · a ${nf(o.km)} km</small></span><div><button type="button" class="tb sm" data-ovp="${i}" data-ic="plan" data-l="Plan"></button><button type="button" class="tb sm" data-ovm="${i}" data-ic="map" data-l="Mapa"></button><button type="button" class="tb sm" data-ov="${i}" data-ic="save" data-l="Guardar"></button>${o.cat !== 'cima' ? `<a class="tb sm" href="https://www.google.com/search?q=${encodeURIComponent('qué altura tiene ' + o.name + (o.city ? ' ' + o.city : ''))}" target="_blank" rel="noopener" data-ic="search" data-l="Google"></a>` : ''}${o.url ? `<a class="tb sm ico" href="${esc(o.url)}" target="_blank" rel="noopener" data-ic="link" aria-label="Abrir en Wikipedia" title="Wikipedia"></a>` : ''}</div></li>`).join('')}</ul>`
     : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
   const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
   $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div>${k === 'subj' ? `<button type="button" class="tb sm" data-pl="${esc(it.id)}" data-ic="plan" data-l="Planificar"></button><button type="button" class="tb sm" data-mp="${esc(it.id)}" data-ic="map" data-l="Mapa"></button>` : k === 'place' ? `<button type="button" class="tb sm" data-up="${esc(it.id)}" data-ic="${it.id === prefs.place ? 'check' : 'home'}" data-l="${it.id === prefs.place ? 'En uso' : 'Usar'}"></button>` : ''}<button type="button" class="tb sm" data-ed="${esc(it.id)}" data-k="${k}" data-ic="edit" aria-label="Editar"></button><button type="button" class="tb sm" data-del="${esc(it.id)}" data-k="${k}" data-ic="trash" aria-label="Borrar"></button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
@@ -1029,7 +1029,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '5.5';
+const VER = '5.6';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1072,6 +1072,7 @@ async function ovCenter() {
 }
 const OVT = [
   [t => /^(cathedral|basilica)$/.test(t.building || '') || /catedral|cathedral|bas[ií]lica/i.test(t.name || ''), 'edif', 'Catedral', 60, 9, 'torre'],
+  [t => (t.historic === 'castle' || t.building === 'castle') && /palace|manor|stately/.test(t.castle_type || ''), 'edif', 'Palacio', 18, 5, 'generico'],
   [t => t.historic === 'castle' || t.building === 'castle', 'edif', 'Castillo', 20, 7, 'generico'],
   [t => t.man_made === 'lighthouse', 'torre', 'Faro', 25, 7, 'torre'],
   [t => t.man_made === 'communications_tower' || t.man_made === 'mast' || (t.man_made === 'tower' && /communication/.test(t['tower:type'] || '')), 'torre', 'Torre de comunicaciones', 60, 4, 'mastil'],
@@ -1143,7 +1144,7 @@ function wtHeight(wt, lang) {
   }
   if (best) return {h: best, how: 'ficha'};
   const txt = wt.replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1');
-  const KEY = /torre|campanario|chapitel|aguja|alcanza|mide|se eleva|de altura|de alto|tower|spire|steeple|tall|height/i, BAD = /nivel del mar|altitud|msnm|kil[oó]metro|km|cuadrad|m²|m2|longitud|anch|largo|di[aá]metro|superficie|profund|above sea|long\b|wide/i;
+  const KEY = /torre|campanario|chapitel|aguja|alcanza|mide|se eleva|de altura|de alto|tower|spire|steeple|tall|height/i, BAD = /nivel del mar|altitud|msnm|kil[oó]metro|km|cuadrad|m²|m2|longitud|anch|largo|di[aá]metro|superficie|profund|above sea|long\b|wide|terraza|coro|nave|b[oó]veda|cripta|clave|interior|retablo|puerta|ventana|roset[oó]n|s[oó]tano|mirador|balc[oó]n|planta|piso|nave|nave/i;
   let tw = null, any = null;
   for (const sen of txt.split(/(?<=[.;])\s+|\n/)) {
     if (!KEY.test(sen) || BAD.test(sen)) continue;
@@ -1246,7 +1247,7 @@ async function overpass() {
     all.sort((x, y) => y.sc - x.sc);
     const out = []; let peaks = 0;
     for (const o of all) {
-      if (out.some(x => x.name.toLowerCase() === o.name.toLowerCase() && hav(x.lat, x.lon, o.lat, o.lon) < 0.3)) continue;
+      if (out.some(x => (x.name.toLowerCase() === o.name.toLowerCase() && hav(x.lat, x.lon, o.lat, o.lon) < 0.3) || (x.cat === o.cat && x.lab === o.lab && hav(x.lat, x.lon, o.lat, o.lon) < 0.12))) continue;
       if (o.cat === 'cima' && ++peaks > 12) continue;
       out.push(o); if (out.length >= 50) break;
     }
