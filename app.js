@@ -465,12 +465,13 @@ function goPlan(opt) {
 /* ================= SOL Y LUNA ================= */
 function efemUI() {
   const ps = items('place');
-  if (prefs.place !== 'custom' && !ps.find(p => p.id === prefs.place)) prefs.place = ps[0] && ps[0].id;
-  const html = ps.map(p => `<option value="${esc(p.id)}"${p.id === prefs.place ? ' selected' : ''}>${esc(p.name)}</option>`).join('') + `<option value="custom"${prefs.place === 'custom' ? ' selected' : ''}>Coordenadas de Cielo…</option>`;
+  if (prefs.place !== 'custom' && !(prefs.place === 'gps' && prefs.gps) && !ps.find(p => p.id === prefs.place)) prefs.place = ps[0] && ps[0].id;
+  const html = (prefs.gps ? `<option value="gps"${prefs.place === 'gps' ? ' selected' : ''}>Mi posición (GPS)</option>` : '') + ps.map(p => `<option value="${esc(p.id)}"${p.id === prefs.place ? ' selected' : ''}>${esc(p.name)}</option>`).join('') + `<option value="custom"${prefs.place === 'custom' ? ' selected' : ''}>Coordenadas de Cielo…</option>`;
   for (const id of ['eLug', 'cLug', 'hgLug', 'raLug', 'poLug']) $(id).innerHTML = html;
 }
 for (const id of ['eLug', 'cLug', 'hgLug', 'raLug', 'poLug']) $(id).addEventListener('change', () => { prefs.place = $(id).value; savePrefs(); efemUI(); lunaUI(); RA.key = ''; draw(); });
 function place() {
+  if (prefs.place === 'gps' && prefs.gps) { const p = {id: 'gps', name: 'Mi posición', lat: prefs.gps.lat, lon: prefs.gps.lon}; p.tz = zoneFor(p); return p; }
   if (prefs.place === 'custom') { const p = {name: 'Coordenadas', lat: +$('eLat').value, lon: +$('eLon').value}; p.tz = zoneFor(p); return p; }
   const p = byId('place', prefs.place); return {...p, tz: p.tz || zoneFor(p)};
 }
@@ -981,7 +982,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.7';
+const VER = '4.8';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1199,8 +1200,8 @@ function mapInit() {
   for (const b of Object.values(bases)) { b.on('tileerror', () => { MP.errs++; tileNote(); }); b.on('tileload', () => { MP.ok++; tileNote(); }); }
   MP.lay = L.layerGroup().addTo(MP.map);
   MP.me = L.marker([p.lat, p.lon], {draggable: true, icon: L.divIcon({className: 'pin me', iconSize: [24, 24], iconAnchor: [12, 12]}), title: 'Tu posición (arrástrala)'}).addTo(MP.map);
-  MP.me.on('drag', mapDraw);
-  MP.map.on('click', e => { if (MP.mode === 'sub') setMapSubj(e.latlng); else { MP.me.setLatLng(e.latlng); mapDraw(); } });
+  MP.me.on('drag', () => { MP.moved = true; mapDraw(); });
+  MP.map.on('click', e => { if (MP.mode === 'sub') setMapSubj(e.latlng); else { MP.moved = true; MP.me.setLatLng(e.latlng); mapDraw(); } });
   MP.map.on('zoomend', mapDraw);
   return true;
 }
@@ -1689,6 +1690,20 @@ async function overpassFetch(q, ms) {
   throw new Error('overpass ' + last);
 }
 
+/* ================= v4.8: arranque en la posición GPS ================= */
+async function gpsStart() {
+  try {
+    const g = await gpsPos(); prefs.gps = {lat: +g.lat.toFixed(5), lon: +g.lon.toFixed(5)}; prefs.place = 'gps'; savePrefs();
+    plnKey = ''; calKey = ''; RA.key = '';
+    if (MP.me && !MP.moved) { MP.me.setLatLng([g.lat, g.lon]); MP.map.setView([g.lat, g.lon], 13); }
+    refresh();
+  } catch (e) { if (prefs.place === 'gps' && !prefs.gps) { prefs.place = null; refresh(); } }
+}
+document.querySelectorAll('.tabs a').forEach(a => a.addEventListener('click', e => {
+  const sub = prefs.lastSub && prefs.lastSub[a.dataset.g];
+  if (sub && VIEWS[sub] && VIEWS[sub][1] === a.dataset.g) { e.preventDefault(); location.hash = sub; }
+}));
+
 /* ================= navegación ================= */
 const VIEWS = {
   luna: ['luna', 'luna', 'Planificador', 'Luna, sol, eclipses, Vía Láctea y meteoros: cuándo, hacia dónde y desde dónde disparar, con o sin sujeto.'],
@@ -1706,11 +1721,12 @@ const VIEWS = {
   equipo: ['equipo', 'mine', 'Tu equipo', 'Cámaras y objetivos: definen el encuadre, la profundidad de campo y las exposiciones.'],
   lugares: ['equipo', 'mine', 'Lugares', 'Sitios desde los que planificas. Cielo, Calendario y el Visor RA usan el que elijas.'],
   sujetos: ['equipo', 'mine', 'Puntos de interés', 'Edificios, torres y cimas para alinear con la luna, el sol o la Vía Láctea, por cercanía a tu lugar.']};
-const SUBS = {luna: [['luna', 'Plan'], ['mapa', 'Mapa'], ['buscar', 'Buscador']], efem: [['efemerides', 'Día'], ['ra', 'Visor RA']], calc: [['pdc', 'Profundidad de campo'], ['exposicion', 'Exposición'], ['campo', 'Campo de visión'], ['timelapse', 'Timelapse'], ['trazas', 'Trazas y polar']], mine: [['planes', 'Planes'], ['equipo', 'Equipo'], ['lugares', 'Lugares'], ['sujetos', 'Puntos de interés']]};
+const SUBS = {luna: [['buscar', 'Buscador'], ['mapa', 'Mapa'], ['luna', 'Plan']], efem: [['efemerides', 'Día'], ['ra', 'Visor RA']], calc: [['pdc', 'Profundidad de campo'], ['exposicion', 'Exposición'], ['campo', 'Campo de visión'], ['timelapse', 'Timelapse'], ['trazas', 'Trazas y polar']], mine: [['planes', 'Planes'], ['equipo', 'Equipo'], ['lugares', 'Lugares'], ['sujetos', 'Puntos de interés']]};
 const GEAR = ['luna', 'pdc', 'exposicion', 'campo', 'timelapse', 'trazas'];
 let cur = 'luna';
 function route() {
   const h = location.hash.slice(1), v = VIEWS[h] ? h : 'luna'; cur = v;
+  prefs.lastSub = prefs.lastSub || {}; if (prefs.lastSub[VIEWS[v][1]] !== v) { prefs.lastSub[VIEWS[v][1]] = v; savePrefs(); }
   if (v !== 'ra' && RA.cam) raCamOff();
   const [sec, grp, t, s] = VIEWS[v];
   for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== 'v-' + sec;
@@ -1737,4 +1753,5 @@ $('eFecha').value = today; $('hgFecha').value = today; $('poF').value = today; $
 try { const fm = A.SearchMoonPhase(180, new Date(), 40); if (fm) $('lFecha').value = fm.date.toLocaleDateString('sv-SE', {timeZone: 'Europe/Brussels'}); } catch (e) {}
 $('ver').textContent = 'v' + VER; expoUI(); calUI(); $('hgIso').innerHTML = opts(ISOS.slice(0, 15), v => v, 1600); gearUI(); lunaUI(); efemUI();
 route();
+gpsStart();
 }
