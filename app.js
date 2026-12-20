@@ -982,7 +982,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.8';
+const VER = '4.9';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1183,7 +1183,13 @@ function drawRa() {
   }
   raDraw();
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  try {
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => { r.update().catch(() => {}); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !window.__pepReloaded) { window.__pepReloaded = true; location.reload(); } });
+  } catch (e) {}
+}
 
 /* ================= MAPA ================= */
 const MP = {map: null, me: null, lay: null, errs: 0, ok: 0, play: null, base: null};
