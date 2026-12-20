@@ -1,0 +1,1440 @@
+{
+const A = window.Astronomy;
+const $ = i => document.getElementById(i);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rad = x => x * Math.PI / 180, deg = x => x * 180 / Math.PI;
+const nf = (x, d = 1) => x.toLocaleString('es-ES', {maximumFractionDigits: d, minimumFractionDigits: d});
+const AU = 149597870.7, FONT = 'Inter,system-ui,sans-serif';
+
+/* ---------- valores estándar ---------- */
+const NS = [1.4,1.6,1.8,2,2.2,2.5,2.8,3.2,3.5,4,4.5,5,5.6,6.3,7.1,8,9,10,11,13,14,16,18,20,22];
+const NFULL = [1.4,2,2.8,4,5.6,8,11,16,22];
+const TS = [8000,6400,5000,4000,3200,2500,2000,1600,1250,1000,800,640,500,400,320,250,200,160,125,100,80,60,50,40,30,25,20,15,13,10,8,6,5,4].map(d => 1 / d)
+  .concat([0.3,0.4,0.5,0.6,0.8,1,1.3,1.6,2,2.5,3.2,4,5,6,8,10,13,15,20,25,30]);
+const ISOS = [100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,25600];
+const fmtS = t => {
+  if (!isFinite(t)) return '–';
+  if (t < 0.3) return '1/' + Math.round(1 / t);
+  if (t < 60) return nf(t, t < 10 ? 1 : 0).replace(/,0$/, '') + ' s';
+  if (t < 3600) { const m = Math.floor(t / 60), s = Math.round(t % 60); return m + ' min' + (s ? ' ' + s + ' s' : ''); }
+  const h = Math.floor(t / 3600), m = Math.round((t % 3600) / 60); return h + ' h' + (m ? ' ' + m + ' min' : '');
+};
+const near = (arr, v) => arr.reduce((a, b) => Math.abs(Math.log(b / v)) < Math.abs(Math.log(a / v)) ? b : a);
+const fmtD = m => !isFinite(m) || m < 0 ? '∞' : m < 1 ? Math.round(m * 100) + ' cm' : m < 10 ? nf(m, 2) + ' m' : m < 100 ? nf(m, 1) + ' m' : Math.round(m).toLocaleString('es-ES') + ' m';
+const opts = (arr, f, sel) => arr.map(v => `<option value="${v}"${v == sel ? ' selected' : ''}>${f(v)}</option>`).join('');
+
+/* ---------- equipo por defecto (tu kit) ---------- */
+const DEF = [
+  {id:'d-nx300m', kind:'cam', name:'Samsung NX300M', sw:23.5, sh:15.7, px:5472, coc:0.019},
+  {id:'d-1650', kind:'lens', name:'Samsung 16–50 mm f/3.5–5.6 PZ', fmin:16, fmax:50, nw:3.5, nt:5.6, mfd:0.24},
+  {id:'d-30', kind:'lens', name:'Samsung 30 mm f/2', fmin:30, fmax:30, nw:2, nt:2, mfd:0.25},
+  {id:'d-50200', kind:'lens', name:'Samsung 50–200 mm f/4–5.6 III', fmin:50, fmax:200, nw:4, nt:5.6, mfd:0.98},
+  {id:'d-rumbold', kind:'subj', name:'Torre de San Rumoldo (Malinas)', lat:51.02889, lon:4.47889, h:97, shape:'torre'},
+  {id:'d-atomium', kind:'subj', name:'Atomium (Bruselas)', lat:50.89472, lon:4.34111, h:102, shape:'mastil'},
+  {id:'d-koek', kind:'subj', name:'Basílica de Koekelberg', lat:50.86667, lon:4.31722, h:89, shape:'cupula'},
+  {id:'d-bxl-ayto', kind:'subj', name:'Ayuntamiento de Bruselas (torre)', lat:50.84639, lon:4.35167, h:96, shape:'torre'},
+  {id:'d-bxl-just', kind:'subj', name:'Palacio de Justicia de Bruselas', lat:50.83667, lon:4.35167, h:105, shape:'cupula'},
+  {id:'d-amberes', kind:'subj', name:'Catedral de Amberes', lat:51.22056, lon:4.40056, h:123, shape:'torre'},
+  {id:'d-vit-catnueva', kind:'subj', name:'Catedral Nueva (Vitoria-Gasteiz)', lat:42.8453, lon:-2.67694, h:35, shape:'generico'},
+  {id:'d-gorbea', kind:'subj', name:'Cruz del Gorbea', lat:43.035, lon:-2.77988, h:17, elev:1482, shape:'cruz'},
+  {id:'d-vilv', kind:'place', name:'Vilvoorde', lat:50.928, lon:4.428, tz:'Europe/Brussels'},
+  {id:'d-vit', kind:'place', name:'Vitoria-Gasteiz', lat:42.8467, lon:-2.6716, tz:'Europe/Madrid'},
+  {id:'d-lloret', kind:'place', name:'Lloret de Mar', lat:41.6995, lon:2.8456, tz:'Europe/Madrid'}
+];
+const SCHEMA = {
+  cam: {t:'Cámaras', one:'cámara', f:[['name','Nombre','text'],['sw','Ancho del sensor (mm)','number'],['sh','Alto del sensor (mm)','number'],['px','Píxeles de ancho','number'],['coc','Círculo de confusión (mm)','number']],
+        sum:c => `${nf(c.sw)} × ${nf(c.sh)} mm · factor ${nf(43.27 / Math.hypot(c.sw, c.sh), 2)} · CoC ${c.coc} mm`},
+  lens: {t:'Objetivos', one:'objetivo', f:[['name','Nombre','text'],['fmin','Focal mínima (mm)','number'],['fmax','Focal máxima (mm)','number'],['nw','Apertura máx. en angular (f/)','number'],['nt','Apertura máx. en tele (f/)','number'],['mfd','Enfoque mínimo (m)','number']],
+        sum:l => `${l.fmin === l.fmax ? l.fmin : l.fmin + '–' + l.fmax} mm · f/${l.nw}${l.nt !== l.nw ? '–' + l.nt : ''} · enfoque mín. ${fmtD(l.mfd)}`},
+  subj: {t:'Puntos de interés', one:'punto', f:[['name','Nombre','text'],['lat','Latitud','number'],['lon','Longitud','number'],['h','Altura (m)','number'],['elev','Altitud de la base sobre el mar (m, opcional)','numopt'],['shape','Silueta','sel',[['torre','Torre'],['cupula','Cúpula'],['mastil','Estructura'],['generico','Bloque'],['cruz','Cruz'],['pico','Cima']]]],
+        sum:s => `${s.h} m${s.elev != null ? ' · base a ' + s.elev + ' m' : ''} · ${nf(s.lat, 5)}, ${nf(s.lon, 5)}`},
+  place: {t:'Lugares', one:'lugar', f:[['name','Nombre','text'],['lat','Latitud','number'],['lon','Longitud','number'],['tz','Zona horaria','sel',[['Europe/Madrid','España peninsular'],['Europe/Brussels','Bélgica'],['Atlantic/Canary','Canarias'],['Europe/London','Reino Unido / Portugal'],['Europe/Paris','Francia']]]],
+        sum:p => `${nf(p.lat, 4)}, ${nf(p.lon, 4)}`}
+};
+
+/* ---------- almacenamiento: cuenta (db) o navegador ---------- */
+const LS = 'planfoto.items', LP = 'planfoto.prefs';
+let saved = {}, col = null;
+try { saved = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { saved = {}; }
+let prefs = {};
+try { prefs = JSON.parse(localStorage.getItem(LP) || '{}') || {}; } catch (e) { prefs = {}; }
+const savePrefs = () => { try { localStorage.setItem(LP, JSON.stringify(prefs)); } catch (e) {} };
+const saveLocal = () => { try { localStorage.setItem(LS, JSON.stringify(saved)); } catch (e) {} };
+function items(kind) {
+  const m = new Map();
+  for (const d of DEF) m.set(d.id, d);
+  for (const [id, d] of Object.entries(saved)) { if (d.deleted) m.delete(id); else m.set(id, {...d, id}); }
+  return [...m.values()].filter(d => d.kind === kind);
+}
+const byId = (kind, id) => items(kind).find(x => x.id === id) || items(kind)[0];
+async function put(id, data) {
+  saved[id] = data; saveLocal(); refresh();
+  if (col) { try { await col.doc(id).set(data); } catch (e) { setSync('No se pudo guardar en tu cuenta; queda guardado en este navegador.'); } }
+}
+async function remove(id, kind) {
+  if (id.startsWith('d-')) return put(id, {kind, deleted:true});
+  delete saved[id]; saveLocal(); refresh();
+  if (col) { try { await col.doc(id).delete(); } catch (e) {} }
+}
+const setSync = t => { $('sync').textContent = t; };
+(async () => {
+  try {
+    const c = window.claude; if (!c || !c.use) return;
+    const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
+    if (!db || !user) return;
+    const uid = await user.id(); if (!uid) return;
+    col = db.collection('data/users/' + uid);
+    let first = true;
+    const timer = setTimeout(() => setSync('No llego a tu cuenta ahora mismo: uso lo guardado en este navegador.'), 10000);
+    col.onSnapshot(snap => {
+      clearTimeout(timer);
+      if (snap.metadata && snap.metadata.fromCache && !snap.docs.length) return;
+      const o = {}; for (const d of snap.docs) o[d.id] = d.data();
+      if (first && !snap.docs.length && !(snap.metadata && snap.metadata.fromCache)) {
+        for (const [id, d] of Object.entries(saved)) col.doc(id).set(d).catch(() => {});
+        first = false; setSync('Tu equipo se guarda en tu cuenta y lo verás en todos tus dispositivos.'); return;
+      }
+      first = false; saved = o; saveLocal();
+      setSync('Tu equipo se guarda en tu cuenta y lo verás en todos tus dispositivos.');
+      refresh();
+    }, () => { clearTimeout(timer); col = null; setSync('No llego a tu cuenta: uso lo guardado en este navegador.'); });
+  } catch (e) {}
+})();
+
+/* ---------- equipo activo ---------- */
+const cam = () => byId('cam', prefs.cam);
+const lens = () => byId('lens', prefs.lens);
+const focal = () => +$('gF').value;
+const ap = () => +$('gN').value;
+const crop = c => 43.27 / Math.hypot(c.sw, c.sh);
+function maxAp(l, f) { if (l.fmax <= l.fmin) return l.nw; const k = (f - l.fmin) / (l.fmax - l.fmin); return l.nw + (l.nt - l.nw) * k; }
+function gearUI() {
+  const cs = items('cam'), ls = items('lens');
+  if (!cs.find(c => c.id === prefs.cam)) prefs.cam = cs[0] && cs[0].id;
+  if (!ls.find(l => l.id === prefs.lens)) prefs.lens = (ls.find(l => l.id === 'd-50200') || ls[0] || {}).id;
+  $('gCam').innerHTML = cs.map(c => `<option value="${esc(c.id)}"${c.id === prefs.cam ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  $('gLens').innerHTML = ls.map(l => `<option value="${esc(l.id)}"${l.id === prefs.lens ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+  const l = lens(); if (!l) return;
+  const g = $('gF'); g.min = l.fmin; g.max = l.fmax; g.disabled = l.fmin === l.fmax;
+  let f = prefs.f; if (!(f >= l.fmin && f <= l.fmax)) f = l.fmax; g.value = f;
+  apUI();
+}
+function apUI() {
+  const l = lens(), f = focal(), m = maxAp(l, f) - 0.05;
+  const list = NS.filter(n => n >= m);
+  let n = prefs.N; if (!list.includes(n)) n = list.includes(8) ? 8 : list[0];
+  $('gN').innerHTML = opts(list, v => 'f/' + nf(v, v % 1 ? 1 : 0), n);
+  $('gFv').textContent = f + ' mm (≈' + Math.round(f * crop(cam())) + ' mm eq.)';
+}
+$('gCam').addEventListener('change', () => { prefs.cam = $('gCam').value; savePrefs(); refresh(); });
+$('gLens').addEventListener('change', () => { prefs.lens = $('gLens').value; prefs.f = null; savePrefs(); refresh(); });
+$('gF').addEventListener('input', () => { prefs.f = focal(); savePrefs(); apUI(); draw(); });
+$('gN').addEventListener('change', () => { prefs.N = ap(); savePrefs(); draw(); });
+
+/* ---------- utilidades astronómicas ---------- */
+function midnight(s, tz) {
+  const g = new Date(s + 'T00:00:00Z');
+  const off = Date.parse(g.toLocaleString('en-US', {timeZone: tz})) - Date.parse(g.toLocaleString('en-US', {timeZone: 'UTC'}));
+  return new Date(g.getTime() - off);
+}
+function hor(body, d, o) {
+  const e = A.Equator(body, d, o, true, true);
+  const h = A.Horizon(d, o, e.ra, e.dec, 'normal');
+  return {alt: h.altitude, az: h.azimuth, dist: e.dist * AU};
+}
+const tf = tz => d => d ? d.toLocaleTimeString('es-ES', {timeZone: tz, hour: '2-digit', minute: '2-digit'}) : '–';
+const df = tz => d => d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short'});
+function dest(lat, lon, b, d) {
+  const R = 6371000, br = rad(b), p1 = rad(lat), l1 = rad(lon), dr = d / R;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(dr) + Math.cos(p1) * Math.sin(dr) * Math.cos(br));
+  const l2 = l1 + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(p1), Math.cos(dr) - Math.sin(p1) * Math.sin(p2));
+  return [deg(p2), deg(l2)];
+}
+const luz = a => a > 6 ? 'Día' : a > -4 ? 'Hora dorada' : a > -6 ? 'Hora azul' : a > -12 ? 'Crepúsculo náutico' : a > -18 ? 'Crepúsculo astronómico' : 'Noche';
+const luzC = a => a > 6 ? '#7fb2e5' : a > -4 ? '#e39a4e' : a > -6 ? '#3553b0' : a > -12 ? '#1d2a5e' : a > -18 ? '#111a3c' : '#060a18';
+function phaseName(a) { return a < 6 || a > 354 ? 'Luna nueva' : a < 84 ? 'Creciente' : a < 96 ? 'Cuarto creciente' : a < 174 ? 'Gibosa creciente' : a < 186 ? 'Luna llena' : a < 264 ? 'Gibosa menguante' : a < 276 ? 'Cuarto menguante' : 'Menguante'; }
+
+/* ================= PLANIFICADOR ================= */
+const TG = {moon: ['Luna', 'la luna', 'Moon'], sun: ['Sol', 'el sol', 'Sun'], ecl: ['Eclipse', 'el eclipse', null], mw: ['Vía Láctea', 'el núcleo de la Vía Láctea', null], met: ['Meteoros', 'el radiante', null]};
+const tg = () => TG[prefs.tg] ? prefs.tg : 'moon';
+const subj = () => prefs.subj === '' ? null : byId('subj', prefs.subj);
+let PLN = [], plnKey = '';
+function plnEvents() {
+  const p = place(); if (!isFinite(p.lat)) return [];
+  const k = p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
+  if (k !== plnKey) { const now = Date.now(); try { PLN = buildCal(p, new Date(now - 864e5), new Date(now + 3 * 365 * 864e5)); } catch (e) { console.error(e); PLN = []; } PLN.p = p; plnKey = k; }
+  return PLN;
+}
+function curEv(cat) {
+  const L = plnEvents().filter(e => e.cat === cat), key = prefs[cat === 'eclipse' ? 'ecl' : 'met'];
+  return L.find(e => Math.abs(e.d.getTime() - key) < 2 * 864e5) || L.find(e => e.d > new Date() && !e.dim) || L[0] || null;
+}
+function lunaUI() {
+  const ss = items('subj');
+  if (prefs.subj !== '' && !ss.find(s => s.id === prefs.subj)) prefs.subj = ss[0] ? ss[0].id : '';
+  const p = place(), km = s => isFinite(p.lat) ? hav(p.lat, p.lon, s.lat, s.lon) : 0;
+  $('lSuj').innerHTML = `<option value=""${prefs.subj === '' ? ' selected' : ''}>Sin sujeto: solo desde ${esc(p.name)}</option><optgroup label="Por cercanía a ${esc(p.name)}">` + ss.map(s => [s, km(s)]).sort((a, b) => a[1] - b[1]).map(([s, k]) => `<option value="${esc(s.id)}"${s.id === prefs.subj ? ' selected' : ''}>${esc(s.name)} · ${s.h} m · ${k < 1 ? '<1' : Math.round(k)} km</option>`).join('') + '</optgroup>';
+  tgUI();
+}
+function tgUI() {
+  const t = tg();
+  for (const b of $('tgts').children) b.classList.toggle('on', b.dataset.tg === t);
+  const show = {rs: t === 'moon' || t === 'sun', ec: t === 'ecl', mt: t === 'met', mw: t === 'mw', tm: t === 'mw' || t === 'met', dk: t === 'moon' || t === 'sun' || t === 'ecl'};
+  for (const [c, v] of Object.entries(show)) document.querySelectorAll('#fLuna .' + c).forEach(e => { e.hidden = !v; });
+  $('lModo').innerHTML = `<option value="rise">Salida ${t === 'sun' ? 'del sol' : 'de la luna'}</option><option value="set">Puesta ${t === 'sun' ? 'del sol' : 'de la luna'}</option>`.replace(`value="${prefs.mode || 'rise'}"`, `value="${prefs.mode || 'rise'}" selected`);
+  $('lEnc').options[0].textContent = (t === 'sun' ? 'Sol' : 'Luna') + ' apoyado' + (t === 'sun' ? '' : 'a') + ' en la punta';
+  if (t === 'ecl' || t === 'met') {
+    const T = tf(place().tz), D = d => d.toLocaleDateString('es-ES', {timeZone: place().tz, day: 'numeric', month: 'short', year: 'numeric'});
+    const cat = t === 'ecl' ? 'eclipse' : 'meteoros', L = plnEvents().filter(e => e.cat === cat && e.d > new Date(Date.now() - 864e5)), e = curEv(cat);
+    $(t === 'ecl' ? 'lEcl' : 'lMet').innerHTML = L.map(x => `<option value="${x.d.getTime()}"${e && x.d.getTime() === e.d.getTime() ? ' selected' : ''}>${D(x.d)} · ${x.title}${x.dim ? ' (mal visible aquí)' : ''}</option>`).join('');
+    if (t === 'ecl' && e) { const pk = e.ph.findIndex(x => x[0] === 'Máximo'); const f = prefs.fase != null && e.ph[prefs.fase] ? prefs.fase : pk; $('lFase').innerHTML = e.ph.map((x, i) => `<option value="${i}"${i === f ? ' selected' : ''}>${x[0]} · ${T(x[1])}</option>`).join(''); }
+  }
+}
+$('tgts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; prefs.tg = b.dataset.tg; prefs.tmKey = ''; savePrefs(); tgUI(); drawLuna(); });
+$('lSuj').addEventListener('change', () => { prefs.subj = $('lSuj').value; savePrefs(); });
+$('lModo').addEventListener('change', () => { prefs.mode = $('lModo').value; savePrefs(); });
+$('lEcl').addEventListener('change', () => { prefs.ecl = +$('lEcl').value; prefs.fase = null; savePrefs(); tgUI(); });
+$('lFase').addEventListener('change', () => { prefs.fase = +$('lFase').value; savePrefs(); });
+$('lMet').addEventListener('change', () => { prefs.met = +$('lMet').value; prefs.tmKey = ''; savePrefs(); });
+$('lFechaMw').addEventListener('change', () => { prefs.tmKey = ''; });
+function track(loc, body, mode, date) {
+  const o = new A.Observer(loc.lat, loc.lon, 30);
+  const ev = A.SearchRiseSet(body, o, mode === 'rise' ? +1 : -1, midnight(date, loc.tz || zoneFor(loc)), 1);
+  if (!ev) return null;
+  const e = ev.date, pts = [], a = mode === 'rise' ? 0 : -300, b = mode === 'rise' ? 300 : 0;
+  for (let m = a; m <= b; m++) { const d = new Date(e.getTime() + m * 60000); pts.push({d, ...hor(body, d, o)}); }
+  return {o, e, pts};
+}
+function zoneFor(s) { return s.lon < -10 ? 'Atlantic/Canary' : s.lon < 2.6 && s.lat < 44 ? 'Europe/Madrid' : s.lat < 49.5 && s.lon < 8 ? 'Europe/Paris' : 'Europe/Brussels'; }
+function at(tr, alt) {
+  const p = tr.pts;
+  for (let i = 1; i < p.length; i++) {
+    const x = p[i - 1], y = p[i];
+    if ((x.alt - alt) * (y.alt - alt) <= 0 && x.alt !== y.alt) {
+      const f = (alt - x.alt) / (y.alt - x.alt);
+      return {d: new Date(x.d.getTime() + f * (y.d - x.d)), alt, az: x.az + f * (y.az - x.az), dist: x.dist, daz: Math.abs(y.az - x.az), dir: y.az > x.az ? 'izquierda' : 'derecha'};
+    }
+  }
+  return null;
+}
+const radOf = (body, dist) => body === 'Moon' ? deg(Math.asin(1737.4 / dist)) : body === 'Sun' ? deg(Math.asin(696000 / dist)) : 0;
+function posAt(d, o) {
+  const t = tg();
+  if (t === 'moon' || t === 'sun') return {...hor(TG[t][2], d, o), body: TG[t][2]};
+  if (t === 'ecl') { const e = curEv('eclipse'); return e ? {...hor(e.body, d, o), body: e.body} : null; }
+  let ra = 17.761, dec = -29.008;
+  if (t === 'met') { const e = curEv('meteoros'); if (!e) return null; ra = e.ra / 15; dec = e.dec; }
+  const h = A.Horizon(d, o, ra, dec, 'normal'); return {alt: h.altitude, az: h.azimuth, dist: Infinity, body: null};
+}
+function drift(m, o) { const n = posAt(new Date(m.d.getTime() + 6e4), o); return n ? {daz: Math.abs(((n.az - m.az + 540) % 360) - 180), dir: ((n.az - m.az + 540) % 360) - 180 > 0 ? 'izquierda' : 'derecha'} : {daz: 0, dir: 'izquierda'}; }
+function align(s, m) {
+  const p = place();
+  if (!s) return {...m, nosub: true, la: p.lat, lo: p.lon, dm: 0, sun: hor('Sun', m.d, new A.Observer(p.lat, p.lon, 30))};
+  const disc = m.r > 0, top = disc && $('lEnc').value === 'apoyada' ? m.alt - m.r : m.alt;
+  if (top <= 0.05) return {...m, bad: true};
+  if (top > 30) return {...m, bad: 'alto'};
+  const H = s.h + (+$('lDesn').value || 0);
+  if (H <= 0) return {...m, bad: true};
+  const tt = Math.tan(rad(top)), kc = 0.87 / (2 * 6371000);
+  const dm = (-tt + Math.sqrt(tt * tt + 4 * kc * H)) / (2 * kc);
+  const [la, lo] = dest(s.lat, s.lon, (m.az + 180) % 360, dm);
+  const sun = hor('Sun', m.d, new A.Observer(la, lo, 30));
+  return {...m, top, dm, la, lo, sun, ratio: disc ? 2 * m.r / top : 0};
+}
+function sky(a) {
+  if (a > 6) return ['#6f9fd8', '#c9dcf0'];
+  if (a > -4) return ['#5d7fb8', '#f2b98a'];
+  if (a > -6) return ['#1d2f66', '#6d78b8'];
+  if (a > -12) return ['#0c1636', '#2c3770'];
+  return ['#050912', '#0f1630'];
+}
+function shape(t, x, y, w, h) {
+  if (t === 'torre') return `<rect x="${x - w / 2}" y="${y - h * 0.78}" width="${w}" height="${h * 0.78}"/><polygon points="${x - w * 0.42},${y - h * 0.78} ${x + w * 0.42},${y - h * 0.78} ${x + w * 0.3},${y - h * 0.9} ${x - w * 0.3},${y - h * 0.9}"/><rect x="${x - w * 0.06}" y="${y - h}" width="${w * 0.12}" height="${h * 0.1}"/>`;
+  if (t === 'cupula') return `<rect x="${x - w / 2}" y="${y - h * 0.5}" width="${w}" height="${h * 0.5}"/><rect x="${x - w * 0.5}" y="${y - h * 0.72}" width="${w * 0.12}" height="${h * 0.72}"/><rect x="${x + w * 0.38}" y="${y - h * 0.72}" width="${w * 0.12}" height="${h * 0.72}"/><path d="M${x - w * 0.22},${y - h * 0.55} A${w * 0.22},${h * 0.3} 0 0 1 ${x + w * 0.22},${y - h * 0.55}Z"/><rect x="${x - w * 0.02}" y="${y - h}" width="${w * 0.04}" height="${h * 0.17}"/>`;
+  if (t === 'mastil') {
+    const c = [[0, .12], [-.32, .32], [.32, .32], [0, .5], [-.32, .68], [.32, .68], [0, .88]], sw = Math.max(1, w * 0.04);
+    return c.map(([dx, dy]) => `<circle cx="${x + dx * w}" cy="${y - h * dy}" r="${w * 0.12}"/>`).join('') +
+      `<line x1="${x}" y1="${y}" x2="${x}" y2="${y - h * 0.92}" stroke="#03060d" stroke-width="${sw}"/><line x1="${x - w * .32}" y1="${y - h * .32}" x2="${x + w * .32}" y2="${y - h * .68}" stroke="#03060d" stroke-width="${sw}"/><line x1="${x + w * .32}" y1="${y - h * .32}" x2="${x - w * .32}" y2="${y - h * .68}" stroke="#03060d" stroke-width="${sw}"/>`;
+  }
+  if (t === 'cruz') return `<rect x="${x - w * 0.09}" y="${y - h}" width="${w * 0.18}" height="${h}"/><rect x="${x - w / 2}" y="${y - h * 0.78}" width="${w}" height="${h * 0.14}"/>`;
+  if (t === 'pico') return `<polygon points="${x - w * 3},${y} ${x},${y - h} ${x + w * 3},${y}"/>`;
+  return `<rect x="${x - w / 2}" y="${y - h}" width="${w}" height="${h}"/>`;
+}
+const WR = {torre: 0.22, cupula: 0.9, mastil: 0.7, generico: 0.3, cruz: 0.6, pico: 1};
+function visor(s, r, t, frac, o) {
+  const sv = $('visor'), W = 600, Hh = 400, c = cam();
+  let f = focal(), auto = false;
+  const vfov = ff => 2 * deg(Math.atan(c.sh / 2 / ff));
+  if (r && !r.bad && r.alt + (r.r || 0) > vfov(f) * 0.78) { const wide = Math.min(...items('lens').map(l => l.fmin)); if (wide < f) { f = wide; auto = true; } }
+  const hf = 2 * deg(Math.atan(c.sw / 2 / f)), vf = vfov(f);
+  if (!r || r.bad) { sv.innerHTML = `<rect width="600" height="400" fill="#1d1f33"/><text x="300" y="200" fill="#A9ADCF" font-size="18" text-anchor="middle" font-family="${FONT}">${r && r.bad === 'alto' ? 'Demasiado alto para alinearlo con el sujeto' : r && r.bad ? 'Demasiado bajo para este sujeto' : 'No está sobre el horizonte en ese momento'}</text>`; $('vcap').textContent = ''; return; }
+  const k = W / hf, hy = Hh * 0.82, [c1, c2] = sky(r.sun.alt), cx = W / 2;
+  const ty = hy - r.alt * k, tr = Math.max(r.r * k, 2.5), night = r.sun.alt < -12;
+  let tgt = '', stars = '';
+  if (night) { let sd = 7; const rnd = () => (sd = (sd * 9301 + 49297) % 233280) / 233280; for (let i = 0; i < 140; i++) stars += `<circle cx="${(rnd() * W).toFixed(1)}" cy="${(rnd() * hy).toFixed(1)}" r="${(0.4 + rnd() * 1.1).toFixed(2)}" fill="#fff" opacity="${(0.3 + rnd() * 0.6).toFixed(2)}"/>`; }
+  if (t === 'mw') {
+    const d2 = A.Horizon(r.d, o, 18.47, -11.6, 'normal'), dAz = ((d2.azimuth - r.az + 540) % 360) - 180, ang = deg(Math.atan2(-(d2.altitude - r.alt), dAz));
+    tgt = `<defs><radialGradient id="mwg"><stop offset="0" stop-color="#fff6e8" stop-opacity=".85"/><stop offset=".35" stop-color="#d9c2ff" stop-opacity=".45"/><stop offset="1" stop-color="#8952EB" stop-opacity="0"/></radialGradient></defs><ellipse cx="${cx}" cy="${ty}" rx="${30 * k}" ry="${7 * k}" fill="url(#mwg)" transform="rotate(${ang.toFixed(1)} ${cx} ${ty})"/><ellipse cx="${cx}" cy="${ty}" rx="${6 * k}" ry="${3.5 * k}" fill="url(#mwg)" transform="rotate(${ang.toFixed(1)} ${cx} ${ty})"/>`;
+  } else if (t === 'met') {
+    let l = '';
+    for (const [a, d0, len] of [[20, 6, 5], [75, 10, 7], [140, 5, 4], [200, 12, 6], [255, 8, 5], [320, 9, 8]]) { const ar = rad(a); l += `<line x1="${cx + Math.cos(ar) * d0 * k}" y1="${ty + Math.sin(ar) * d0 * k}" x2="${cx + Math.cos(ar) * (d0 + len) * k}" y2="${ty + Math.sin(ar) * (d0 + len) * k}" stroke="#e8f6ff" stroke-width="1.6" stroke-linecap="round" opacity=".85"/>`; }
+    tgt = l + `<circle cx="${cx}" cy="${ty}" r="4" fill="#42CFFC"/>`;
+  } else {
+    const isSun = r.body === 'Sun', col = isSun ? (r.alt < 3 ? '#ffb36b' : '#fff2c4') : (r.alt < 3 ? '#ffd9a8' : '#f4efe0'), glow = r.sun.alt > -4 && !isSun ? 0.25 : 0.6;
+    tgt = `<defs><radialGradient id="mg"><stop offset="0.55" stop-color="${isSun ? '#ffd27a' : '#fff3d6'}" stop-opacity="${glow}"/><stop offset="1" stop-color="#fff3d6" stop-opacity="0"/></radialGradient></defs><circle cx="${cx}" cy="${ty}" r="${tr * 2.2}" fill="url(#mg)"/><circle cx="${cx}" cy="${ty}" r="${tr}" fill="${col}"/>`;
+    if (t === 'ecl' && frac > 0) {
+      if (isSun) { const dx = 2 * tr * (1 - Math.sqrt(frac)); tgt += `<circle cx="${cx + dx * 0.7}" cy="${ty - dx * 0.7}" r="${tr * 1.02}" fill="#15161f"/>`; }
+      else { const R2 = tr * 2.6, dx = tr + R2 - 2 * tr * Math.min(1, frac); tgt += `<clipPath id="mc"><circle cx="${cx}" cy="${ty}" r="${tr}"/></clipPath><circle cx="${cx + dx}" cy="${ty}" r="${R2}" fill="#8a2a18" opacity=".88" clip-path="url(#mc)"/>`; }
+    }
+  }
+  if (t === 'mw' || t === 'met') {
+    const mo = hor('Moon', r.d, o), dx = ((mo.az - r.az + 540) % 360) - 180, mx = cx + dx * k, my = hy - mo.alt * k, mr = Math.max(0.26 * k, 3);
+    if (mo.alt > -1 && mx > -20 && mx < W + 20 && my > -20) tgt += `<circle cx="${mx}" cy="${my}" r="${mr * 4}" fill="#fff3d6" opacity=".25"/><circle cx="${mx}" cy="${my}" r="${mr}" fill="#f4efe0"/><text x="${mx}" y="${my - mr - 6}" fill="#fff" font-family="${FONT}" font-size="13" text-anchor="middle">Luna</text>`;
+  }
+  const sil = s ? `<g fill="#03060d">${shape(s.shape, cx, hy + 1, Math.max(2, deg(Math.atan(WR[s.shape || 'generico'] * s.h / r.dm)) * k), r.top * k)}</g>` : '';
+  const out = ty < 0 ? `<text x="14" y="48" fill="#ffb3c0" font-family="${FONT}" font-size="14">${TG[t][0]} queda ${nf(r.alt - vf * 0.82)}° por encima del encuadre: usa una focal más corta</text>` : '';
+  sv.innerHTML = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
+  <rect width="600" height="400" fill="url(#g)"/>${stars}${tgt}
+  <rect y="${hy}" width="600" height="${Hh - hy}" fill="#03060d"/>${sil}
+  <path d="M0 ${hy} q60 -6 120 -2 t140 -3 t160 -1 t180 -3 V${hy + 2} H0Z" fill="#03060d"/>
+  <text x="14" y="26" fill="#fff" font-family="${FONT}" font-size="15" font-weight="600">${f} mm · ${nf(hf)}° × ${nf(vf)}°</text>${out}`;
+  $('vcap').textContent = (s ? `${s.name} a ${nf(r.dm / 1000)} km` : 'Sin sujeto') + ` con ${c.name} a ${f} mm.` + (auto ? ` Vista con tu objetivo más angular: a ${focal()} mm no cabe.` : '') + ' Simulación aproximada: horizonte al 18 % inferior y silueta esquemática.';
+}
+function plano(s, r, lbl) {
+  const sv = $('plano');
+  if (!r || r.bad) { sv.innerHTML = ''; return; }
+  const C = 200, R = 150, b = rad(r.az);
+  const px = s ? C - Math.sin(b) * R * 0.75 : C, py = s ? C + Math.cos(b) * R * 0.75 : C;
+  const sx = C + Math.sin(b) * R * 0.25, sy = C - Math.cos(b) * R * 0.25;
+  const mx = C + Math.sin(b) * R * 0.85, my = C - Math.cos(b) * R * 0.85;
+  const sb = rad(r.sun.az), ux = C + Math.sin(sb) * 170, uy = C - Math.cos(sb) * 170;
+  const T = (x, y, c, t, a = 'start', dy = 4) => `<text x="${x}" y="${y}" dy="${dy}" fill="${c}" font-family="${FONT}" font-size="13" text-anchor="${a}">${t}</text>`;
+  sv.innerHTML = `${T(200, 22, '#A9ADCF', 'N', 'middle')}<line x1="200" y1="30" x2="200" y2="46" stroke="#A9ADCF"/>
+  <line x1="${px}" y1="${py}" x2="${mx}" y2="${my}" stroke="#A883F2" stroke-width="2" stroke-dasharray="6 5"/>
+  <circle cx="${mx}" cy="${my}" r="12" fill="${r.body === 'Sun' ? '#ffd27a' : r.body ? '#f4efe0' : '#b48cff'}"/>
+  <line x1="${C}" y1="${C}" x2="${ux}" y2="${uy}" stroke="#ffd27a" stroke-width="1.5" stroke-dasharray="2 4"/>
+  ${T(ux, uy, '#ffd27a', 'Sol ' + Math.round(r.sun.az) + '°', 'middle', uy < C ? -4 : 14)}
+  ${s ? `<rect x="${sx - 7}" y="${sy - 7}" width="14" height="14" fill="#e9eefb"/>${T(sx + 12, sy, '#e9eefb', esc(s.name.split(' (')[0]))}` : ''}
+  <circle cx="${px}" cy="${py}" r="8" fill="#A883F2"/>${T(px + 12, py, '#A883F2', 'Tú' + (s ? ' · ' + nf(r.dm / 1000) + ' km' : ''))}
+  ${T(mx, my + 26, '#f4efe0', lbl + ' ' + Math.round(r.az) + '°', 'middle')}`;
+}
+const ALTS = [1, 1.5, 2, 2.5, 3, 4, 5, 6];
+let lastLuna = null;
+function tmBase() {
+  const t = tg(), p = place(), tz = p.tz;
+  if (t === 'mw') { let ds = $('lFechaMw').value; if (!ds) { ds = new Date().toLocaleDateString('sv-SE', {timeZone: tz}); $('lFechaMw').value = ds; } return {noon: new Date(midnight(ds, tz).getTime() + 12 * 36e5), key: 'mw' + ds}; }
+  const e = curEv('meteoros'); if (!e) return null;
+  const ds = new Date(e.d.getTime() - 12 * 36e5).toLocaleDateString('sv-SE', {timeZone: tz});
+  return {noon: new Date(midnight(ds, tz).getTime() + 12 * 36e5), key: 'met' + e.d.getTime(), best: e.d};
+}
+function curPlan() {
+  const {s, res, t, tz, title} = lastLuna, T = tf(tz), p = place(), name = TG[t][0];
+  const maps = 'https://www.google.com/maps/search/?api=1&query=' + res.la.toFixed(5) + ',' + res.lo.toFixed(5);
+  const where = s ? `Dispara desde ${res.la.toFixed(5)}, ${res.lo.toFixed(5)} (${nf(res.dm / 1000)} km del sujeto). ${maps}` : `Desde ${p.name}.`;
+  return {kind: 'plan', type: 'luna', title: s ? `${title} sobre ${s.name}` : `${title} desde ${p.name}`, t: res.d.toISOString(),
+    start: new Date(res.d.getTime() - 45 * 6e4).toISOString(), end: new Date(res.d.getTime() + (t === 'mw' || t === 'met' ? 120 : 15) * 6e4).toISOString(),
+    lat: +res.la.toFixed(5), lon: +res.lo.toFixed(5), tz,
+    note: `Momento clave ${T(res.d)}: ${TG[t][1]} a ${nf(res.alt)}° de altura y azimut ${nf(res.az)}°. ${where} Luz: ${luz(res.sun.alt).toLowerCase()}. Llega 30 minutos antes.`,
+    luna: {tg: t, subj: s ? s.id : '', sname: s ? s.name : p.name, slat: s ? s.lat : res.la, slon: s ? s.lon : res.lo, date: $('lFecha').value, mode: $('lModo').value, alt: +$('lAlt').value, enc: $('lEnc').value, desn: +$('lDesn').value || 0, az: +res.az.toFixed(2), dm: Math.round(res.dm || 0), sunaz: +res.sun.az.toFixed(1), malt: +res.alt.toFixed(2), mwdate: $('lFechaMw').value, hora: +$('lHora').value, evt: t === 'ecl' ? prefs.ecl : t === 'met' ? prefs.met : null, fase: t === 'ecl' ? +$('lFase').value : null}};
+}
+const lunaPlan = curPlan;
+$('lSave').addEventListener('click', async () => { if (!lastLuna) return; await put('u-' + Date.now().toString(36), curPlan()); $('msg').textContent = 'Plan guardado en Mis planes'; });
+$('lKml').addEventListener('click', async () => {
+  if (!lastLuna) return; const p = curPlan();
+  const ok = await saveFile('plan-' + p.t.slice(0, 10) + '.kml', kml(p), 'application/vnd.google-earth.kml+xml');
+  $('msg').textContent = ok ? 'Ábrelo con Google Earth' : 'No se pudo descargar el archivo';
+});
+function drawLuna() {
+  const t = tg(), s = subj(), p = place(), loc = s ? {...s, tz: s.tz || zoneFor(s)} : p;
+  const tz = loc.tz, T = tf(tz), D = df(tz), o = new A.Observer(loc.lat, loc.lon, 30), [name, art] = TG[t];
+  const set = (i, v) => { $(i).textContent = v; };
+  let res = null, rows = [], head, title = name, frac = 0, extra = '', rowAttr = 'a', selVal = null, dr = null;
+  if (t === 'moon' || t === 'sun') {
+    const date = $('lFecha').value, mode = $('lModo').value, alt = +$('lAlt').value, body = TG[t][2];
+    $('lAltv').textContent = nf(alt) + '°'; if (!date) return;
+    const tr = track(loc, body, mode, date);
+    const mk = a => { const m = tr && at(tr, a); return m ? align(s, {...m, body, r: radOf(body, m.dist)}) : null; };
+    res = mk(alt); if (res) dr = {daz: res.daz, dir: res.dir};
+    rows = tr ? ALTS.map(a => [a, mk(a)]).filter(([, r]) => r && !r.bad) : []; selVal = alt;
+    head = ['Altura', 'Hora', 'Luz', 'Distancia', name + '/sujeto', 'Ubicación'];
+    title = (mode === 'rise' ? 'Salida' : 'Puesta') + (t === 'sun' ? ' del sol' : ' de la luna');
+    if (t === 'sun') extra = ' Nunca mires el sol por el visor con teleobjetivo: encuadra con la pantalla y protege el sensor.';
+  } else if (t === 'ecl') {
+    const e = curEv('eclipse');
+    if (e) {
+      const i = +$('lFase').value || 0, ph = e.ph[i] || e.ph[0];
+      const mk = x => { const m = posAt(x[1], o); return m ? align(s, {d: x[1], ...m, r: radOf(m.body, m.dist)}) : null; };
+      res = mk(ph); frac = ph[2]; title = e.title; rowAttr = 'f'; selVal = i;
+      if (res) dr = drift(res, o);
+      rows = e.ph.map((x, j) => [j, mk(x), x[0]]).filter(([, r]) => r && !r.bad && r.alt > -1);
+      head = ['Fase', 'Hora', 'Luz', 'Altura', 'Distancia', 'Ubicación'];
+      extra = ' ' + e.det.replace(/<[^>]+>/g, '') + (e.body === 'Sun' ? ' Filtro solar en todo momento salvo durante la totalidad.' : /total/.test(e.title) ? ' La luna en totalidad es muy oscura: sube varios pasos la exposición.' : /parcial/.test(e.title) ? ' La parte en sombra es mucho más oscura que la iluminada: haz horquillado.' : ' En un eclipse penumbral el oscurecimiento es sutil: compáralo con una foto de la luna antes de empezar.');
+    }
+  } else {
+    const B = tmBase();
+    if (B) {
+      if (prefs.tmKey !== B.key) {
+        let best = B.best;
+        if (!best) { const pts = mwScan(o, B.noon, 10), ok = pts.filter(q => q.ok); const pool = ok.length ? ok : pts.filter(q => q.s < -12 && q.a > 0); const b2 = pool.sort((a, c) => c.a - a.a)[0]; best = b2 ? b2.d : new Date(B.noon.getTime() + 12 * 36e5); }
+        $('lHora').value = Math.round((best - B.noon) / 6e4 / 5) * 5; prefs.tmKey = B.key;
+      }
+      const d = new Date(B.noon.getTime() + +$('lHora').value * 6e4), m = posAt(d, o);
+      $('lHorav').textContent = D(d) + ' · ' + T(d);
+      if (m) { res = align(s, {d, ...m, r: 0}); dr = drift(res, o); }
+      rowAttr = 'm'; selVal = +$('lHora').value;
+      for (let mm = 0; mm < 1440; mm += 30) {
+        const dd = new Date(B.noon.getTime() + mm * 6e4), q = posAt(dd, o), sa = hor('Sun', dd, o).alt;
+        if (q && q.alt > 3 && sa < -12) { const r2 = align(s, {d: dd, ...q, r: 0}); if (r2 && !r2.bad) { const mh = hor('Moon', dd, o); r2.moon = mh.alt > 0 ? Math.round(mh.alt) + '°' : 'bajo'; rows.push([mm, r2]); } }
+      }
+      head = ['Hora', 'Luz', 'Altura', 'Azimut', 'Luna', 'Distancia', 'Ubicación'];
+      const c = cam(), npf = (35 * ap() + 30 * c.sw / c.px * 1000) / focal(), il = A.Illumination('Moon', d).phase_fraction, mup = hor('Moon', d, o).alt > 0;
+      if (t === 'met') { const e = curEv('meteoros'); title = e.title; extra = ` ${e.det.replace(/<[^>]+>/g, '')} Apunta a unos 40–60° del radiante y a media altura: ahí las estelas salen más largas. Dispara en continuo con el intervalómetro; con ${focal()} mm a f/${ap()} no pases de ${fmtS(npf)} (regla NPF).`; }
+      else {
+        const mr = A.SearchRiseSet('Moon', o, 1, B.noon, 1), ms = A.SearchRiseSet('Moon', o, -1, B.noon, 1), okp = mwScan(o, B.noon, 10).filter(q => q.ok);
+        const mh = hor('Moon', d, o), sep = res ? Math.round(deg(Math.acos(Math.max(-1, Math.min(1, dot(worldVec(mh.az, mh.alt), worldVec(res.az, res.alt))))))) : null;
+        const inN = x => x && x.date > B.noon && x.date < new Date(B.noon.getTime() + 864e5);
+        extra = ' ' + (okp.length ? `Ventana ideal, con el núcleo alto y sin luna: de ${T(okp[0].d)} a ${T(okp[okp.length - 1].d)}.` : 'Esta noche no hay ventana con el núcleo alto y sin luna.')
+          + ` La luna, al ${Math.round(il * 100)} %,` + (inN(mr) ? ` sale a las ${T(mr.date)}` : '') + (inN(mr) && inN(ms) ? ' y' : '') + (inN(ms) ? ` se pone a las ${T(ms.date)}` : '') + (!inN(mr) && !inN(ms) ? (mup ? ' está toda la noche sobre el horizonte' : ' no sale esta noche') : '') + '.'
+          + (mup && sep != null ? ` A esta hora está a ${sep}° del núcleo${il > 0.3 && sep < 60 ? ', demasiado cerca: aclara el cielo' : ''}.` : '');
+        extra += ` Con ${focal()} mm a f/${ap()}, exposición máxima sin trazas de ${fmtS(npf)} (regla NPF); prueba ISO 1600–3200. Para el núcleo entero usa el 16 mm.`;
+      }
+    }
+  }
+  visor(s, res, t, frac, o); plano(s, res, name);
+  lastLuna = res && !res.bad ? {s, res, t, tz, title} : null;
+  for (const id of ['lSave', 'lKml']) $(id).disabled = !lastLuna;
+  if (lastLuna) $('lGcal').href = gcal(curPlan());
+  $('lAuto').hidden = !ONLINE || !s; $('lElev').hidden = ONLINE || !lastLuna || !s;
+  if (lastLuna && s) $('lElev').href = elevUrl([[s.lat, s.lon], [res.la, res.lo]]);
+  $('rAzL').textContent = 'Azimut de ' + art;
+  $('rDistL').textContent = s ? 'Distancia al sujeto' : 'Altura sobre el horizonte';
+  $('rRatioL').textContent = s && res && res.r ? name + ' respecto al sujeto' : 'Luna';
+  if (res && !res.bad) {
+    set('rHora', T(res.d)); set('rAz', nf(res.az) + '°'); set('rDist', s ? nf(res.dm / 1000) + ' km' : nf(res.alt) + '°');
+    const il = Math.round(A.Illumination('Moon', res.d).phase_fraction * 100), mup = hor('Moon', res.d, o).alt > 0;
+    set('rRatio', s && res.r ? Math.round(res.ratio * 100) + ' %' : `${il} % ${mup ? 'arriba' : 'bajo el horizonte'}`);
+    set('rLuz', luz(res.sun.alt)); set('rSol', 'Sol a ' + nf(res.sun.alt) + '°');
+    set('rPos', s ? res.la.toFixed(5) + ', ' + res.lo.toFixed(5) : p.name);
+    $('rMap').href = 'https://www.google.com/maps/search/?api=1&query=' + res.la.toFixed(5) + ',' + res.lo.toFixed(5);
+    const mv = s && dr ? res.dm * Math.tan(rad(dr.daz)) : 0;
+    const hint = s && s.elev != null && !(+$('lDesn').value) ? ` Ojo: la base del sujeto está a ${s.elev} m sobre el mar; pon en Desnivel cuánto más bajo está tu punto${ONLINE ? ' o pulsa Calcular con el terreno' : ''}.` : '';
+    const bart = res.body === 'Sun' ? 'el sol' : res.body === 'Moon' ? 'la luna' : art;
+    const geo = s ? `El sujeto mide ${nf(res.top)}° de alto en el encuadre${res.r ? ` y ${bart} ${nf(2 * res.r, 2)}°` : ''}. Margen: a esa distancia ${bart} se desplaza unos ${Math.round(mv)} m por minuto; si llegas tarde, muévete esa distancia por minuto hacia la ${dr ? dr.dir : 'izquierda'}.` : `${name}: ${nf(res.alt)}° de altura, azimut ${nf(res.az)}°.`;
+    set('rNota', `${D(res.d)}. ${geo}` + extra + hint);
+  } else {
+    for (const i of ['rHora', 'rAz', 'rDist', 'rRatio', 'rLuz', 'rPos']) set(i, '–');
+    set('rNota', res && res.bad === 'alto' ? `A esa hora ${art} está a ${nf(res.alt)}°: para alinearlo con el sujeto tendrías que ponerte casi a sus pies. Elige un momento en que esté más bajo (tabla de abajo) o fotografíalo sin sujeto.` + extra : res && res.bad ? `Con este sujeto ${art} queda demasiado bajo: sube la altura, elige otro momento o cambia el encaje.` : t === 'mw' ? 'A esa hora el núcleo no está sobre el horizonte.' : 'En ese momento no está sobre el horizonte.' + extra);
+  }
+  $('tbh').innerHTML = '<tr>' + head.map(h => `<th>${h}</th>`).join('') + '</tr>';
+  $('tbT').textContent = t === 'moon' || t === 'sun' ? 'Todas las opciones de ese día' : t === 'ecl' ? 'Fases del eclipse' : 'A lo largo de la noche';
+  $('tb').innerHTML = rows.map(([v, r, lb]) => {
+    const c = r.la.toFixed(5) + ',' + r.lo.toFixed(5), loc2 = s ? `<a href="https://www.google.com/maps/search/?api=1&query=${c}" target="_blank" rel="noopener">${c}</a>` : '–', dist = s ? nf(r.dm / 1000) + ' km' : '–', sel = v === selVal ? 'sel' : '';
+    if (rowAttr === 'a') return `<tr data-a="${v}" class="${sel}"><td>${nf(v)}°</td><td>${T(r.d)}</td><td>${luz(r.sun.alt)}</td><td>${dist}</td><td>${r.r && s ? Math.round(r.ratio * 100) + ' %' : '–'}</td><td>${loc2}</td></tr>`;
+    if (rowAttr === 'f') return `<tr data-f="${v}" class="${sel}"><td>${lb}</td><td>${T(r.d)}</td><td>${luz(r.sun.alt)}</td><td>${nf(r.alt)}°</td><td>${dist}</td><td>${loc2}</td></tr>`;
+    return `<tr data-m="${v}" class="${Math.abs(v - selVal) < 15 ? 'sel' : ''}"><td>${T(r.d)}</td><td>${luz(r.sun.alt)}</td><td>${nf(r.alt)}°</td><td>${Math.round(r.az)}°</td><td>${r.moon}</td><td>${dist}</td><td>${loc2}</td></tr>`;
+  }).join('') || `<tr><td colspan="7">Sin opciones con ${art} sobre el horizonte.</td></tr>`;
+  for (const c of document.querySelectorAll('#tb td')) delete c.dataset.l;
+  lab();
+}
+$('fLuna').addEventListener('input', drawLuna);
+$('fLuna').addEventListener('change', drawLuna);
+$('tb').addEventListener('click', e => {
+  if (e.target.closest('a')) return; const tr = e.target.closest('tr'); if (!tr) return;
+  if (tr.dataset.a) $('lAlt').value = tr.dataset.a; else if (tr.dataset.f) { $('lFase').value = tr.dataset.f; prefs.fase = +tr.dataset.f; } else if (tr.dataset.m) $('lHora').value = tr.dataset.m; else return;
+  drawLuna(); $('visor').scrollIntoView({behavior: 'smooth', block: 'start'});
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('rPos').textContent); $('msg').textContent = 'Copiadas'; }
+  catch (e) { $('msg').textContent = 'No se pudo copiar: selecciónalas a mano'; }
+});
+function goPlan(opt) {
+  prefs.tg = opt.tg; if (opt.ecl != null) { prefs.ecl = opt.ecl; prefs.fase = opt.fase ?? null; } if (opt.met != null) prefs.met = opt.met;
+  if (opt.date) $('lFecha').value = opt.date; if (opt.mode) { prefs.mode = opt.mode; }
+  if (opt.mwdate) $('lFechaMw').value = opt.mwdate;
+  prefs.tmKey = opt.hora != null ? null : ''; savePrefs(); lunaUI();
+  if (opt.hora != null) { $('lHora').value = opt.hora; const B = tmBase(); if (B) prefs.tmKey = B.key; }
+  location.hash === '#luna' ? drawLuna() : (location.hash = 'luna');
+}
+
+/* ================= SOL Y LUNA ================= */
+function efemUI() {
+  const ps = items('place');
+  if (prefs.place !== 'custom' && !ps.find(p => p.id === prefs.place)) prefs.place = ps[0] && ps[0].id;
+  const html = ps.map(p => `<option value="${esc(p.id)}"${p.id === prefs.place ? ' selected' : ''}>${esc(p.name)}</option>`).join('') + `<option value="custom"${prefs.place === 'custom' ? ' selected' : ''}>Coordenadas de Cielo…</option>`;
+  for (const id of ['eLug', 'cLug', 'hgLug', 'raLug', 'poLug']) $(id).innerHTML = html;
+}
+for (const id of ['eLug', 'cLug', 'hgLug', 'raLug', 'poLug']) $(id).addEventListener('change', () => { prefs.place = $(id).value; savePrefs(); efemUI(); lunaUI(); RA.key = ''; draw(); });
+function place() {
+  if (prefs.place === 'custom') { const p = {name: 'Coordenadas', lat: +$('eLat').value, lon: +$('eLon').value}; p.tz = zoneFor(p); return p; }
+  const p = byId('place', prefs.place); return {...p, tz: p.tz || zoneFor(p)};
+}
+function drawEfem() {
+  $('fEf').classList.toggle('custon', prefs.place === 'custom');
+  const p = place(), date = $('eFecha').value;
+  if (!date || !isFinite(p.lat) || !isFinite(p.lon)) return;
+  const o = new A.Observer(p.lat, p.lon, 30), t0 = midnight(date, p.tz), T = tf(p.tz);
+  const day = 864e5;
+  const alt = (dir, a) => { const r = A.SearchAltitude('Sun', o, dir, t0, 1, a); return r && r.date < new Date(t0.getTime() + day) ? r.date : null; };
+  const rs = (b, dir) => { const r = A.SearchRiseSet(b, o, dir, t0, 1); return r && r.date < new Date(t0.getTime() + day) ? r.date : null; };
+  const sr = rs('Sun', 1), ss = rs('Sun', -1);
+  const noon = A.SearchHourAngle('Sun', o, 0, t0).time.date;
+  const az = (b, d) => d ? ' · ' + Math.round(hor(b, d, o).az) + '°' : '';
+  const span = (a, b) => a && b ? `${T(a)}–${T(b)}` : '–';
+  const S = [
+    ['Noche astronómica termina', T(alt(1, -18))],
+    ['Hora azul', span(alt(1, -6), alt(1, -4))],
+    ['Hora dorada', span(alt(1, -4), alt(1, 6))],
+    ['Salida del sol', T(sr) + az('Sun', sr)],
+    ['Mediodía solar', T(noon) + ' · ' + nf(hor('Sun', noon, o).alt) + '° de altura'],
+    ['Puesta del sol', T(ss) + az('Sun', ss)],
+    ['Hora dorada', span(alt(-1, 6), alt(-1, -4))],
+    ['Hora azul', span(alt(-1, -4), alt(-1, -6))],
+    ['Noche astronómica empieza', T(alt(-1, -18))],
+    ['Duración del día', sr && ss ? (() => { const m = Math.round((ss - sr) / 6e4); return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; })() : '–']
+  ];
+  $('evSol').innerHTML = S.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  const mr = rs('Moon', 1), ms = rs('Moon', -1), mid = new Date(t0.getTime() + day / 2);
+  const il = A.Illumination('Moon', mid), ph = A.MoonPhase(mid), dk = A.GeoMoon(mid).Length() * AU;
+  const L = [
+    ['Salida', mr ? T(mr) + az('Moon', mr) : 'No sale este día'],
+    ['Puesta', ms ? T(ms) + az('Moon', ms) : 'No se pone este día'],
+    ['Fase', phaseName(ph)],
+    ['Iluminación', Math.round(il.phase_fraction * 100) + ' %'],
+    ['Distancia', Math.round(dk).toLocaleString('es-ES') + ' km'],
+    ['Diámetro aparente', nf(2 * deg(Math.asin(1737.4 / dk)) * 60) + '′']
+  ];
+  $('evLuna').innerHTML = L.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  // línea de tiempo
+  const W = fitW('tline', 150), pad = 24, w = W - 2 * pad, step = W < 600 ? 6 : 3; let bands = '', moon = '';
+  for (let m = 0; m < 1440; m += 10) {
+    const d = new Date(t0.getTime() + m * 6e4), x = pad + w * m / 1440;
+    bands += `<rect x="${x}" y="40" width="${w / 144 + 0.6}" height="60" fill="${luzC(hor('Sun', d, o).alt)}"/>`;
+    if (hor('Moon', d, o).alt > 0) moon += `<rect x="${x}" y="108" width="${w / 144 + 0.6}" height="8" fill="#f4efe0"/>`;
+  }
+  let ticks = '';
+  for (let h = 0; h <= 24; h += step) { const x = pad + w * h / 24; ticks += `<line x1="${x}" y1="36" x2="${x}" y2="120" stroke="#9aa8cc" stroke-opacity=".25"/><text x="${x}" y="140" fill="#9aa8cc" font-family="${FONT}" font-size="14" text-anchor="middle">${String(h).padStart(2, '0')}h</text>`; }
+  const mk = (d, lbl) => { if (!d) return ''; const x = pad + w * (d - t0) / day; return `<line x1="${x}" y1="34" x2="${x}" y2="100" stroke="#fff" stroke-width="1.5"/><text x="${x}" y="26" fill="#fff" font-family="${FONT}" font-size="13" text-anchor="middle">${lbl} ${T(d)}</text>`; };
+  $('tline').innerHTML = bands + moon + ticks + mk(sr, 'Sale') + mk(ss, 'Pone');
+  // fases
+  let q = A.SearchMoonQuarter(t0), rows = '';
+  const QN = ['Luna nueva', 'Cuarto creciente', 'Luna llena', 'Cuarto menguante'];
+  for (let i = 0; i < 6; i++) {
+    const d = q.time.date, dist = A.GeoMoon(q.time).Length() * AU;
+    const sup = (q.quarter === 0 || q.quarter === 2) && dist < 361800;
+    rows += `<tr><td>${QN[q.quarter]}</td><td>${df(p.tz)(d)} · ${T(d)}</td><td>${Math.round(dist).toLocaleString('es-ES')} km</td><td>${sup ? '<b style="color:var(--acc)">Superluna</b>' : ''}</td></tr>`;
+    q = A.NextMoonQuarter(q);
+  }
+  $('fases').innerHTML = rows;
+  drawVL(p, o, t0, T);
+  lab();
+}
+function mwScan(o, start, step) {
+  const pts = [];
+  for (let m = 0; m <= 1440; m += step) {
+    const d = new Date(start.getTime() + m * 6e4);
+    const g = A.Horizon(d, o, 17.761, -29.008, 'normal'), s = hor('Sun', d, o).alt;
+    let ok = s < -18 && g.altitude > 10;
+    if (ok) { const mo = hor('Moon', d, o).alt; ok = mo < 0 || A.Illumination('Moon', d).phase_fraction < 0.25; }
+    pts.push({d, a: g.altitude, az: g.azimuth, s, ok});
+  }
+  return pts;
+}
+function drawVL(p, o, t0, T) {
+  const start = new Date(t0.getTime() + 12 * 36e5), W = fitW('vl', 220), pad = 24, w = W - 2 * pad, H = 220, top = 20, bot = 180;
+  const pts = mwScan(o, start, 10);
+  const y = a => bot - (Math.max(-10, Math.min(60, a)) + 10) / 70 * (bot - top);
+  const x = i => pad + w * i / (pts.length - 1);
+  let sh = '';
+  pts.forEach((p2, i) => { sh += `<rect x="${x(i)}" y="${top}" width="${w / 144 + 0.6}" height="${bot - top}" fill="${p2.ok ? '#A883F2' : luzC(p2.s)}" fill-opacity="${p2.ok ? 0.35 : 1}"/>`; });
+  const line = pts.map((p2, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p2.a).toFixed(1)}`).join('');
+  let tk = '';
+  for (let h = 0; h <= 24; h += W < 600 ? 6 : 3) { const xx = pad + w * h / 24; tk += `<text x="${xx}" y="205" fill="#9aa8cc" font-family="${FONT}" font-size="14" text-anchor="middle">${String((h + 12) % 24).padStart(2, '0')}h</text>`; }
+  $('vl').innerHTML = sh + `<line x1="${pad}" y1="${y(0)}" x2="${W - pad}" y2="${y(0)}" stroke="#9aa8cc" stroke-dasharray="4 4"/><text x="${pad + 4}" y="${y(0) - 6}" fill="#9aa8cc" font-family="${FONT}" font-size="13">Horizonte</text><path d="${line}" fill="none" stroke="#f4efe0" stroke-width="2.5"/>` + tk;
+  const ok = pts.filter(p2 => p2.ok);
+  if (ok.length) {
+    const best = ok.reduce((a, b) => b.a > a.a ? b : a);
+    $('vlTxt').textContent = `Núcleo visible en cielo oscuro de ${T(ok[0].d)} a ${T(ok[ok.length - 1].d)}. Mejor momento hacia las ${T(best.d)}, a ${Math.round(best.a)}° de altura y azimut ${Math.round(best.az)}°.`;
+  } else {
+    const dark = pts.filter(p2 => p2.s < -18), up = dark.filter(p2 => p2.a > 10);
+    $('vlTxt').textContent = !dark.length ? 'Esta noche no llega a oscurecer del todo.' : !up.length ? 'Esta noche el núcleo de la Vía Láctea no está sobre el horizonte en cielo oscuro. En latitudes como la tuya, la temporada va de febrero (de madrugada) a octubre (al anochecer).' : 'El núcleo está alto de noche, pero la luna ilumina demasiado el cielo.';
+  }
+}
+$('fEf').addEventListener('input', drawEfem);
+$('fEf').addEventListener('change', drawEfem);
+
+/* ================= PROFUNDIDAD DE CAMPO ================= */
+const sFromSlider = v => 0.1 * Math.pow(10, v / 1000 * 4); // 0,1 m a 1000 m
+const sliderFromS = s => Math.round(Math.log10(s / 0.1) / 4 * 1000);
+function dof(f, N, c, sM) {
+  const s = sM * 1000, H = f * f / (N * c) + f;
+  const n = s * (H - f) / (H + s - 2 * f);
+  const fa = s < H ? s * (H - f) / (H - s) : Infinity;
+  return {H: H / 1000, n: n / 1000, f: fa / 1000};
+}
+function drawPdc(src) {
+  const c = cam(), f = focal(), N = ap();
+  let s = +$('pSn').value;
+  if (src === 'slider') { s = +sFromSlider(+$('pS').value).toPrecision(3); $('pSn').value = s; }
+  else if (s > 0) $('pS').value = sliderFromS(s);
+  const l = lens(); if (s < l.mfd) s = l.mfd;
+  $('pSv').textContent = fmtD(s);
+  const r = dof(f, N, c.coc, s);
+  $('pNear').textContent = fmtD(r.n); $('pFar').textContent = fmtD(r.f);
+  $('pTot').textContent = isFinite(r.f) ? fmtD(r.f - r.n) : '∞';
+  $('pH').textContent = fmtD(r.H); $('pH2').textContent = fmtD(r.H / 2);
+  $('pCap').textContent = `${c.name} con ${f} mm a f/${N}, enfocando a ${fmtD(s)}. Círculo de confusión de ${c.coc} mm.` + (s <= l.mfd + 1e-9 && +$('pSn').value < l.mfd ? ` Este objetivo no enfoca a menos de ${fmtD(l.mfd)}.` : '');
+  // barra
+  const W = fitW('pBar', 120), pad = 30, w = W - 2 * pad, lg = d => pad + w * Math.max(0, Math.min(1, Math.log10(Math.max(d, 0.1) / 0.1) / 4));
+  const x1 = lg(r.n), x2 = isFinite(r.f) ? lg(r.f) : W - pad, xs = lg(s);
+  let tk = '';
+  for (const d of W < 600 ? [0.1, 1, 10, 100, 1000] : [0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000]) tk += `<line x1="${lg(d)}" y1="56" x2="${lg(d)}" y2="80" stroke="#9aa8cc" stroke-opacity=".4"/><text x="${lg(d)}" y="104" fill="#9aa8cc" font-family="${FONT}" font-size="14" text-anchor="middle">${d < 1 ? d * 100 + ' cm' : d + ' m'}</text>`;
+  $('pBar').innerHTML = `<rect x="${pad}" y="60" width="${w}" height="16" fill="#0c1428"/><rect x="${x1}" y="60" width="${Math.max(2, x2 - x1)}" height="16" fill="#A883F2"/>${tk}<line x1="${xs}" y1="44" x2="${xs}" y2="84" stroke="#fff" stroke-width="2"/><text x="${xs}" y="36" fill="#fff" font-family="${FONT}" font-size="14" text-anchor="middle">Enfoque ${fmtD(s)}</text>${!isFinite(r.f) ? `<text x="${W - pad}" y="36" fill="#A883F2" font-family="${FONT}" font-size="14" text-anchor="end">hasta ∞</text>` : ''}`;
+  // tabla por diafragma
+  const m = maxAp(l, f) - 0.05;
+  $('pTab').innerHTML = NFULL.filter(n => n >= m).map(n => { const q = dof(f, n, c.coc, s); return `<tr class="${n === N ? 'sel' : ''}"><td>f/${n}</td><td>${fmtD(q.n)}</td><td>${fmtD(q.f)}</td><td>${isFinite(q.f) ? fmtD(q.f - q.n) : '∞'}</td><td>${fmtD(q.H)}</td></tr>`; }).join('');
+  // hiperfocales
+  const fl = l.fmin === l.fmax ? [l.fmin] : [...new Set([l.fmin, ...[18, 24, 30, 35, 50, 70, 85, 100, 135, 150, 200, 300].filter(x => x > l.fmin && x < l.fmax), l.fmax])];
+  const ns = NFULL.filter(n => n >= l.nw - 0.05);
+  $('hTab').innerHTML = `<thead><tr><th>Focal</th>${ns.map(n => `<th>f/${n}</th>`).join('')}</tr></thead><tbody>` + fl.map(ff => `<tr class="${ff === f ? 'sel' : ''}"><td>${ff} mm</td>${ns.map(n => n < maxAp(l, ff) - 0.05 ? '<td>–</td>' : `<td>${fmtD(dof(ff, n, c.coc, 1).H)}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  lab();
+}
+$('pS').addEventListener('input', () => drawPdc('slider'));
+$('pSn').addEventListener('input', () => drawPdc('num'));
+
+/* ================= EXPOSICIÓN ================= */
+function expoUI() {
+  $('x1N').innerHTML = opts(NS, v => 'f/' + v, 8); $('x2N').innerHTML = opts(NS, v => 'f/' + v, 4);
+  $('x1T').innerHTML = opts(TS, fmtS, 1 / 125); $('x2T').innerHTML = opts(TS, fmtS, 1 / 500);
+  $('x1I').innerHTML = opts(ISOS, v => v, 100); $('x2I').innerHTML = opts(ISOS, v => v, 100);
+  $('ndT').innerHTML = opts(TS, fmtS, 1 / 60);
+  $('ndS').innerHTML = opts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20], v => `${v} pasos · ND${Math.round(2 ** v)}`, 10);
+  $('ndList').innerHTML = [[3, 'ND8'], [6, 'ND64'], [10, 'ND1000'], [15, 'ND32000']].map(([v, n]) => `<button type="button" data-s="${v}">${n}</button>`).join('');
+  $('luI').innerHTML = opts(ISOS, v => v, 100);
+}
+function drawExpo() {
+  const N1 = +$('x1N').value, t1 = +$('x1T').value, I1 = +$('x1I').value, mode = $('xCalc').value;
+  let N2 = +$('x2N').value, t2 = +$('x2T').value, I2 = +$('x2I').value;
+  for (const [k, id] of [['N', 'lx2N'], ['t', 'lx2T'], ['I', 'lx2I']]) $(id).hidden = k === mode;
+  let txt;
+  if (mode === 't') { t2 = t1 * (N2 / N1) ** 2 * (I1 / I2); txt = fmtS(t2) + (t2 > 30 ? ' (modo Bulb)' : t2 < 1 / 6000 ? ' (más rápida que el obturador)' : ''); }
+  else if (mode === 'N') { N2 = N1 * Math.sqrt((t2 / t1) * (I2 / I1)); txt = 'f/' + nf(N2) + ' → usa f/' + near(NS, N2); }
+  else { I2 = I1 * (N2 / N1) ** 2 * (t1 / t2); txt = 'ISO ' + Math.round(I2) + ' → usa ' + near(ISOS, I2); }
+  $('xRes').textContent = txt;
+  const ev = Math.log2(N1 * N1 / t1) - Math.log2(I1 / 100);
+  $('xEv').textContent = `Luz de la escena: EV ${nf(ev)} a ISO 100.` + (mode === 'I' && I2 > 1600 ? ' En la NX300M el ruido crece mucho por encima de ISO 1600.' : '');
+  // ND
+  const tb = +$('ndT').value, st = +$('ndS').value, tn = tb * 2 ** st;
+  $('ndRes').textContent = fmtS(tn);
+  $('ndCap').textContent = tn > 30 ? 'Por encima de 30 s: modo Bulb con el intervalómetro.' : 'Puedes ponerla directamente en la cámara: ' + fmtS(near(TS, tn)) + '.';
+  for (const b of $('ndList').children) b.classList.toggle('on', +b.dataset.s === st);
+  // Luna
+  const I = +$('luI').value, off = +$('luF').value + +$('luA').value, N = ap();
+  const t11 = 2 ** off / I, tN = t11 * (N / 11) ** 2;
+  $('luRes').textContent = `f/11 · ${fmtS(near(TS, t11))} · ISO ${I}`;
+  $('luCap').textContent = `Con tu diafragma actual (f/${N}): ${fmtS(near(TS, tN))}. Es un punto de partida: revisa el histograma y protege las altas luces.` + (tN > 1 / 60 && focal() > 100 ? ' A esta focal, más lenta de 1/60 la luna puede salir movida; sube el ISO.' : '');
+  // Estrellas
+  const c = cam(), f = focal(), p = c.sw / c.px * 1000;
+  $('stNpf').textContent = fmtS((35 * N + 30 * p) / f);
+  $('st500').textContent = fmtS(500 / (f * crop(c)));
+  $('stCap').textContent = `${c.name} (píxel de ${nf(p, 2)} µm), ${f} mm a f/${N}. Para estrellas puntuales usa el angular más luminoso que tengas.`;
+}
+$('ndList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('ndS').value = b.dataset.s; drawExpo(); });
+for (const id of ['fEq', 'fNd', 'fLu']) { $(id).addEventListener('change', drawExpo); $(id).addEventListener('input', drawExpo); }
+
+/* ================= CAMPO DE VISIÓN ================= */
+function drawCampo() {
+  const c = cam(), f = focal();
+  const fov = x => 2 * deg(Math.atan(x / 2 / f));
+  const hf = fov(c.sw), vf = fov(c.sh), dg = fov(Math.hypot(c.sw, c.sh));
+  $('cH').textContent = nf(hf) + '°'; $('cV').textContent = nf(vf) + '°'; $('cD').textContent = nf(dg) + '°';
+  $('cEq').textContent = Math.round(f * crop(c)) + ' mm';
+  const d = +$('cDist').value, sz = +$('cSz').value;
+  if (d > 0) {
+    const fw = d * c.sw / f, fh = d * c.sh / f;
+    $('cFr').textContent = fmtD(fw) + ' × ' + fmtD(fh);
+    $('cPct').textContent = sz > 0 ? Math.round(sz / fh * 100) + ' %' : '–';
+  }
+  const mpx = 0.52 / hf * c.px;
+  $('cMoon').textContent = Math.round(mpx) + ' px (' + Math.round(0.52 / vf * 100) + ' % del alto)';
+  // comparación de encuadres
+  const ls = items('lens'), fs = [...new Set(ls.flatMap(l => l.fmin === l.fmax ? [l.fmin] : [l.fmin, l.fmax]).concat([f]))].sort((a, b) => a - b);
+  const fminAll = fs[0], W = 600, H = 400;
+  const base = 2 * Math.atan(c.sw / 2 / fminAll);
+  let g = `<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2f66"/><stop offset="0.7" stop-color="#6d78b8"/><stop offset="0.7" stop-color="#0a1122"/><stop offset="1" stop-color="#03060d"/></linearGradient></defs><rect width="600" height="400" fill="url(#cg)"/>`;
+  for (const ff of fs) {
+    const k = Math.tan(Math.atan(c.sw / 2 / ff)) / Math.tan(base / 2), w = W * k, h = H * k, on = ff === f;
+    g += `<rect x="${(W - w) / 2}" y="${(H - h) / 2}" width="${w}" height="${h}" fill="none" stroke="${on ? '#A883F2' : '#e9eefb'}" stroke-width="${on ? 3 : 1.2}" stroke-opacity="${on ? 1 : 0.6}"/>`;
+    g += `<text x="${(W - w) / 2 + (w > 90 ? 6 : 0)}" y="${w > 90 ? (H - h) / 2 + 16 : (H + h) / 2 + 16}" fill="${on ? '#A883F2' : '#e9eefb'}" font-family="${FONT}" font-size="13">${ff} mm</text>`;
+  }
+  const mr = Math.max(1.2, 0.26 / deg(base) * W);
+  g += `<circle cx="${W * 0.82}" cy="${H * 0.18}" r="${mr}" fill="#f4efe0"/><text x="${W * 0.82 + mr + 6}" y="${H * 0.18 + 4}" fill="#f4efe0" font-family="${FONT}" font-size="12">Luna</text>`;
+  $('cPic').innerHTML = g;
+}
+$('fCa').addEventListener('input', drawCampo);
+
+/* ================= EQUIPO ================= */
+let editing = null;
+const EQK = {equipo: ['cam', 'lens'], lugares: ['place'], sujetos: ['subj']};
+function drawEquipo() {
+  const pp = place(), kinds = EQK[cur] || ['cam', 'lens'];
+  const ov = `<div class="eq ov"><h3>Puntos de interés cerca de ${esc(pp.name)}</h3>` + (ONLINE
+    ? `<p class="cap">Busca en OpenStreetMap torres, iglesias, faros y cimas con altura conocida (15 km; cimas hasta 30 km). El lugar se cambia en Cielo.</p><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p><ul>${ovRes.map((o, i) => `<li><span>${esc(o.name)}<small>${o.shape === 'pico' ? 'Cima a ' + Math.round(o.elev) + ' m' : Math.round(o.h) + ' m de altura'} · a ${nf(o.km)} km</small></span><div><button type="button" class="sm" data-ov="${i}">Añadir</button></div></li>`).join('')}</ul>`
+    : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
+  const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
+  $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div><button type="button" class="sm alt" data-ed="${esc(it.id)}" data-k="${k}">Editar</button><button type="button" class="sm alt" data-del="${esc(it.id)}" data-k="${k}">Borrar</button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
+}
+function openEd(kind, it) {
+  editing = {kind, id: it ? it.id : 'u-' + Date.now().toString(36)};
+  const S = SCHEMA[kind];
+  $('edT').textContent = (it ? 'Editar ' : 'Añadir ') + S.one;
+  $('edF').innerHTML = S.f.map(([k, l, t, o]) => t === 'sel'
+    ? `<label>${l}<select id="e-${k}">${o.map(([v, n]) => `<option value="${v}"${it && it[k] === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`
+    : `<label>${l}<input id="e-${k}" type="${t === 'numopt' ? 'number' : t}" ${t === 'number' ? 'step="any" required' : t === 'numopt' ? 'step="any"' : 'required'} value="${it && it[k] != null ? esc(it[k]) : ''}"></label>`).join('');
+  if (kind === 'subj' || kind === 'place') {
+    $('edF').insertAdjacentHTML('afterbegin', `<label style="grid-column:1/-1">Pega unas coordenadas o un enlace largo de Google Maps<input id="e-paste" type="text" placeholder="50.92800, 4.42800"></label>`);
+    $('e-paste').addEventListener('input', () => { const c = parseCoords($('e-paste').value); if (c) { $('e-lat').value = c[0]; $('e-lon').value = c[1]; } });
+  }
+  $('fEd').hidden = false; $('fEd').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+$('eqLists').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) openEd(b.dataset.add);
+  else if (b.dataset.ed) openEd(b.dataset.k, items(b.dataset.k).find(x => x.id === b.dataset.ed));
+  else if (b.id === 'ovGo') overpass();
+  else if (b.dataset.ov) addOv(+b.dataset.ov);
+  else if (b.dataset.del) {
+    if (b.dataset.sure) remove(b.dataset.del, b.dataset.k);
+    else { b.dataset.sure = 1; b.textContent = '¿Seguro?'; }
+  }
+});
+$('fEd').addEventListener('submit', e => {
+  e.preventDefault(); if (!editing) return;
+  const S = SCHEMA[editing.kind], o = {kind: editing.kind};
+  for (const [k, , t] of S.f) { const v = $('e-' + k).value; if (t === 'numopt') { if (v !== '') o[k] = +v; } else o[k] = t === 'number' ? +v : v; }
+  if (editing.kind === 'lens') { if (o.fmax < o.fmin) [o.fmin, o.fmax] = [o.fmax, o.fmin]; if (!o.nt) o.nt = o.nw; }
+  if (editing.kind === 'cam' && !o.coc) o.coc = +(Math.hypot(o.sw, o.sh) / 1500).toFixed(3);
+  put(editing.id, o); editing = null; $('fEd').hidden = true; $('edF').innerHTML = '';
+});
+$('edC').addEventListener('click', () => { editing = null; $('fEd').hidden = true; $('edF').innerHTML = ''; });
+
+/* ================= archivos, calendario y Google Earth ================= */
+let DL = null;
+try { window.claude && window.claude.use && window.claude.use('downloads').then(d => { DL = d; }).catch(() => {}); } catch (e) {}
+async function saveFile(name, text, mime) {
+  if (DL) { try { await DL.save({filename: name, data: text}); return true; } catch (e) { return false; } }
+  try {
+    const u = URL.createObjectURL(new Blob([text], {type: mime}));
+    const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 5000); return true;
+  } catch (e) { return false; }
+}
+const zs = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+function gcal(p) {
+  const q = new URLSearchParams({action: 'TEMPLATE', text: p.title, dates: zs(p.start) + '/' + zs(p.end), details: p.note || '', location: p.lat != null ? p.lat + ', ' + p.lon : ''});
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+const icsEsc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+function ics(p) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Planificador fotografico//ES', 'BEGIN:VEVENT',
+    'UID:' + (p.id || Date.now()) + '@planificador', 'DTSTAMP:' + zs(Date.now()), 'DTSTART:' + zs(p.start), 'DTEND:' + zs(p.end),
+    'SUMMARY:' + icsEsc(p.title), 'DESCRIPTION:' + icsEsc(p.note || '')];
+  if (p.lat != null) L.push('LOCATION:' + icsEsc(p.lat + ', ' + p.lon), 'GEO:' + p.lat + ';' + p.lon);
+  for (const m of [60, 15]) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT' + m + 'M', 'DESCRIPTION:' + icsEsc(p.title), 'END:VALARM');
+  L.push('END:VEVENT', 'END:VCALENDAR');
+  return L.join('\r\n');
+}
+const xesc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+function kml(p) {
+  const l = p.luna, far = dest(p.lat, p.lon, l.az, l.dm + 25000), sun = dest(p.lat, p.lon, l.sunaz, 3000);
+  const pt = (n, la, lo, st) => `<Placemark><name>${xesc(n)}</name><styleUrl>#${st}</styleUrl><Point><coordinates>${lo},${la},0</coordinates></Point></Placemark>`;
+  const ln = (n, a, b, st) => `<Placemark><name>${xesc(n)}</name><styleUrl>#${st}</styleUrl><LineString><tessellate>1</tessellate><coordinates>${a[1]},${a[0]},0 ${b[1]},${b[0]},0</coordinates></LineString></Placemark>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xesc(p.title)}</name>
+<description>${xesc(p.note)}</description>
+<Camera><longitude>${p.lon}</longitude><latitude>${p.lat}</latitude><altitude>1.7</altitude><heading>${l.az}</heading><tilt>${(90 + l.malt).toFixed(1)}</tilt><roll>0</roll><altitudeMode>relativeToGround</altitudeMode></Camera>
+<Style id="yo"><IconStyle><color>ff5c8aff</color><scale>1.2</scale></IconStyle></Style>
+<Style id="suj"><IconStyle><color>ffffffff</color></IconStyle></Style>
+<Style id="luna"><LineStyle><color>ff5c8aff</color><width>3</width></LineStyle></Style>
+<Style id="sol"><LineStyle><color>ff7ad2ff</color><width>2</width></LineStyle></Style>
+${pt('Punto de disparo', p.lat, p.lon, 'yo')}${pt(l.sname, l.slat, l.slon, 'suj')}
+${ln('Dirección de la luna (' + l.az + '°)', [p.lat, p.lon], far, 'luna')}${ln('Dirección del sol (' + l.sunaz + '°)', [p.lat, p.lon], sun, 'sol')}
+</Document></kml>`;
+}
+
+/* ================= CALENDARIO ================= */
+const MOONN = ['Luna del Lobo', 'Luna de Nieve', 'Luna de Gusano', 'Luna Rosa', 'Luna de las Flores', 'Luna de Fresa', 'Luna del Ciervo', 'Luna del Esturión', 'Luna de la Cosecha', 'Luna del Cazador', 'Luna del Castor', 'Luna Fría'];
+// IMO 2027: nombre, longitud solar del máximo (J2000), AR y Dec del radiante (°), THZ
+const SHOWERS = [['Cuadrántidas', 283.15, 230, 49, '80+'], ['Líridas', 32.32, 271, 34, '18'], ['Eta Acuáridas', 45.5, 338, -1, '50'], ['Delta Acuáridas del Sur', 128, 340, -16, '25'], ['Perseidas', 140.0, 48, 58, '110+'], ['Dracónidas', 195.4, 263, 56, '5'], ['Oriónidas', 208, 95, 16, '20'], ['Leónidas', 235.27, 152, 22, '15+'], ['Gemínidas', 262.2, 112, 33, '150'], ['Úrsidas', 270.7, 217, 76, '10']];
+const CATS = [['super', 'Superlunas'], ['llena', 'Lunas llenas'], ['nueva', 'Lunas nuevas'], ['eclipse', 'Eclipses'], ['meteoros', 'Meteoros'], ['vialactea', 'Vía Láctea'], ['estacion', 'Estaciones']];
+let CAL = [], calKey = '';
+function calUI() {
+  const y = +new Date().toLocaleDateString('en-US', {timeZone: 'Europe/Madrid', year: 'numeric'});
+  $('cRange').innerHTML = `<option value="next">Próximos 12 meses</option>` + [y, y + 1, y + 2, y + 3].map(v => `<option value="${v}">${v}</option>`).join('');
+  if (!prefs.calOff) prefs.calOff = ['nueva'];
+  $('cChips').innerHTML = CATS.map(([k, n]) => `<button type="button" data-c="${k}">${n}</button>`).join('');
+}
+$('cChips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const c = b.dataset.c, off = prefs.calOff;
+  prefs.calOff = off.includes(c) ? off.filter(x => x !== c) : off.concat(c); savePrefs(); renderCal();
+});
+$('fCal').addEventListener('change', drawCal);
+function buildCal(p, a, b) {
+  const ev = [], o = new A.Observer(p.lat, p.lon, 30), T = tf(p.tz), D = df(p.tz), nm = esc(p.name);
+  const news = [];
+  let q = A.SearchMoonQuarter(a);
+  while (q.time.date < b) {
+    const d = q.time.date;
+    if (q.quarter === 2) {
+      const dist = A.GeoMoon(q.time).Length() * AU, sup = dist < 361800;
+      const m = +d.toLocaleDateString('en-US', {timeZone: p.tz, month: 'numeric'}) - 1;
+      ev.push({cat: sup ? 'super' : 'llena', d, title: MOONN[m] + (sup ? ' · Superluna' : ''), det: `Llena a las ${T(d)}. A ${Math.round(dist).toLocaleString('es-ES')} km, diámetro ${nf(2 * deg(Math.asin(1737.4 / dist)) * 60)}′.`, luna: true});
+    } else if (q.quarter === 0) { ev.push({cat: 'nueva', d, title: 'Luna nueva', det: `A las ${T(d)}. Las noches cercanas son las más oscuras del mes.`}); news.push(d); }
+    q = A.NextMoonQuarter(q);
+  }
+  const KN = {penumbral: 'penumbral', partial: 'parcial', total: 'total', annular: 'anular'};
+  let le = A.SearchLunarEclipse(a);
+  while (le.peak.date < b) {
+    const h = hor('Moon', le.peak.date, o).alt, vis = h > 0;
+    const pk = le.peak.date, mn = x => new Date(pk.getTime() + x * 6e4), ph = [['Empieza la penumbra', mn(-le.sd_penum), 0]];
+    if (le.sd_partial) ph.push(['Empieza la fase parcial', mn(-le.sd_partial), 0.05]);
+    if (le.sd_total) ph.push(['Empieza la totalidad', mn(-le.sd_total), 1]);
+    ph.push(['Máximo', pk, le.sd_total ? 1 : le.sd_partial ? Math.max(0.1, le.obscuration || 0.3) : 0]);
+    if (le.sd_total) ph.push(['Termina la totalidad', mn(le.sd_total), 1]);
+    if (le.sd_partial) ph.push(['Termina la fase parcial', mn(le.sd_partial), 0.05]);
+    ph.push(['Termina la penumbra', mn(le.sd_penum), 0]);
+    ev.push({cat: 'eclipse', body: 'Moon', ph, d: le.peak.date, dim: !vis, title: `Eclipse ${KN[le.kind]} de Luna`,
+      det: vis ? `Máximo a las ${T(le.peak.date)} con la luna a ${Math.round(h)}° desde ${nm}.` + (le.sd_total > 0 ? ` Totalidad de ${Math.round(2 * le.sd_total)} minutos.` : le.sd_partial > 0 ? ` Fase parcial de ${Math.round(2 * le.sd_partial)} minutos.` : '') : `No visible desde ${nm}: la luna está bajo el horizonte en el máximo.`,
+      start: new Date(le.peak.date.getTime() - (le.sd_partial || le.sd_penum) * 6e4), end: new Date(le.peak.date.getTime() + (le.sd_partial || le.sd_penum) * 6e4)});
+    le = A.NextLunarEclipse(le.peak);
+  }
+  let se = A.SearchLocalSolarEclipse(a, o);
+  while (se.peak.time.date < b) {
+    const alt = se.peak.altitude, ob = Math.round(se.obscuration * 100);
+    const ph = [['Primer contacto', se.partial_begin.time.date, 0]];
+    if (se.total_begin) ph.push([se.kind === 'annular' ? 'Empieza el anillo' : 'Empieza la totalidad', se.total_begin.time.date, 1]);
+    ph.push(['Máximo', se.peak.time.date, se.obscuration]);
+    if (se.total_end) ph.push([se.kind === 'annular' ? 'Termina el anillo' : 'Termina la totalidad', se.total_end.time.date, 1]);
+    ph.push(['Último contacto', se.partial_end.time.date, 0]);
+    ev.push({cat: 'eclipse', body: 'Sun', ph, d: se.peak.time.date, dim: alt <= 0, title: se.kind === 'partial' ? 'Eclipse parcial de Sol' : `Eclipse ${KN[se.kind]} de Sol`,
+      det: `Desde ${nm}: ${ob} % del sol cubierto, máximo a las ${T(se.peak.time.date)} con el sol a ${Math.round(alt)}° (de ${T(se.partial_begin.time.date)} a ${T(se.partial_end.time.date)}). Imprescindible filtro solar.`,
+      start: se.partial_begin.time.date, end: se.partial_end.time.date});
+    se = A.NextLocalSolarEclipse(se.peak.time, o);
+  }
+  const y0 = a.getUTCFullYear(), y1 = b.getUTCFullYear();
+  for (let y = y0 - 1; y <= y1; y++) for (const [n, lam, ra, dec, zhr] of SHOWERS) {
+    const t = A.SearchSunLongitude((lam + 0.01397 * (y - 2000)) % 360, new Date(Date.UTC(y, 0, 1)), 366);
+    if (!t || t.date < a || t.date >= b) continue;
+    let best = null;
+    for (let m = -720; m <= 720; m += 15) {
+      const d = new Date(t.date.getTime() + m * 6e4);
+      if (hor('Sun', d, o).alt > -12) continue;
+      const r = A.Horizon(d, o, ra / 15, dec, 'normal');
+      if (!best || r.altitude > best.a) best = {d, a: r.altitude};
+    }
+    const bd = best ? best.d : t.date, il = A.Illumination('Moon', bd).phase_fraction, up = hor('Moon', bd, o).alt > 0;
+    const cond = !up || il < 0.3 ? 'buenas condiciones' : il > 0.7 ? 'la luna brilla mucho' : 'la luna molesta parte de la noche';
+    ev.push({cat: 'meteoros', ra, dec, peak: t.date, d: bd, dim: best && best.a < 15, title: n, det: `Máximo hacia el ${D(t.date)} a las ${T(t.date)} (±1 día). ` + (best ? `Mejor momento sobre las ${T(best.d)}, con el radiante a ${Math.round(best.a)}°. ` : '') + `Hasta ${zhr} meteoros por hora en cielo perfecto. Luna al ${Math.round(il * 100)} % ${up ? 'sobre el horizonte' : 'bajo el horizonte'}: ${cond}.`});
+  }
+  for (const nd of news) {
+    const ds = nd.toLocaleDateString('sv-SE', {timeZone: p.tz});
+    for (const off of [-1, 0]) {
+      const start = new Date(midnight(ds, p.tz).getTime() + (12 + 24 * off) * 36e5);
+      const pts = mwScan(o, start, 20).filter(x => x.ok);
+      if (pts.length < 3) continue;
+      const bst = pts.reduce((x, y) => y.a > x.a ? y : x);
+      ev.push({cat: 'vialactea', d: bst.d, title: 'Noche de Vía Láctea', det: `Núcleo en cielo oscuro de ${T(pts[0].d)} a ${T(pts[pts.length - 1].d)}. Mejor hacia las ${T(bst.d)}, a ${Math.round(bst.a)}° de altura y azimut ${Math.round(bst.az)}°.`});
+      break;
+    }
+  }
+  for (let y = y0; y <= y1; y++) {
+    const S = A.Seasons(y);
+    for (const [k, n] of [['mar_equinox', 'Equinoccio de primavera'], ['jun_solstice', 'Solsticio de verano'], ['sep_equinox', 'Equinoccio de otoño'], ['dec_solstice', 'Solsticio de invierno']]) {
+      const d = S[k].date; if (d >= a && d < b) ev.push({cat: 'estacion', d, title: n, det: `A las ${T(d)}.` + (k.includes('equinox') ? ' El sol sale y se pone justo por el este y el oeste.' : '')});
+    }
+  }
+  return ev.filter(e => e.d >= a && e.d < b).sort((x, y) => x.d - y.d);
+}
+function drawCal() {
+  const p = place(), r = $('cRange').value, now = new Date();
+  if (!isFinite(p.lat) || !isFinite(p.lon)) return;
+  const key = [p.lat, p.lon, r].join();
+  if (key !== calKey) {
+    let a, b;
+    if (r === 'next') { a = now; b = new Date(now.getTime() + 365 * 864e5); }
+    else { a = midnight(r + '-01-01', p.tz); b = midnight((+r + 1) + '-01-01', p.tz); }
+    $('calCap').textContent = 'Calculando…';
+    try { CAL = buildCal(p, a, b); calKey = key; } catch (e) { console.error(e); CAL = []; }
+    CAL.p = p;
+  }
+  renderCal();
+}
+function renderCal() {
+  const off = prefs.calOff || [], p = CAL.p || place(), T = tf(p.tz);
+  for (const b of $('cChips').children) b.classList.toggle('on', !off.includes(b.dataset.c));
+  const vis = CAL.map((e, i) => ({...e, i})).filter(e => !off.includes(e.cat));
+  $('calCap').textContent = `${vis.length} eventos desde ${p.name}. Horas locales. Los atenuados no se ven bien desde aquí. Meteoros según el calendario de la IMO.`;
+  let html = '', mo = '';
+  for (const e of vis) {
+    const m = e.d.toLocaleDateString('es-ES', {timeZone: p.tz, month: 'long', year: 'numeric'});
+    if (m !== mo) { html += `<h3 class="cm">${m[0].toUpperCase() + m.slice(1)}</h3>`; mo = m; }
+    const ds = e.d.toLocaleDateString('sv-SE', {timeZone: p.tz});
+    const pl = calPlan(e, p);
+    html += `<article class="ce c-${e.cat}${e.dim ? ' dim' : ''}"><div class="cd"><b>${e.d.toLocaleDateString('es-ES', {timeZone: p.tz, day: 'numeric'})}</b><small>${e.d.toLocaleDateString('es-ES', {timeZone: p.tz, weekday: 'short'})} · ${T(e.d)}</small></div><div><h4>${e.title}</h4><p>${e.det}</p><div class="acts">`
+      + `<button type="button" data-plan="${e.i}">Planificar</button>`
+      + `<button type="button" class="alt" data-efem="${ds}">Ver el día</button><a class="btn alt" href="${esc(gcal(pl))}" target="_blank" rel="noopener">Google Calendar</a><button type="button" class="alt" data-save="${e.i}">Guardar</button></div></div></article>`;
+  }
+  $('calList').innerHTML = html || '<p class="cap">Nada que mostrar con estos filtros.</p>';
+}
+function calPlan(e, p) {
+  const s = e.start || e.d, en = e.end || new Date(e.d.getTime() + 3600e3);
+  return {kind: 'plan', type: 'evento', title: e.title, t: e.d.toISOString(), start: new Date(s).toISOString(), end: new Date(en).toISOString(), lat: +(+p.lat).toFixed(4), lon: +(+p.lon).toFixed(4), tz: p.tz, note: `${e.det.replace(/<[^>]+>/g, '')} Lugar: ${p.name}.`};
+}
+$('calList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.efem) { $('eFecha').value = b.dataset.efem; location.hash = 'efemerides'; }
+  else if (b.dataset.plan) {
+    const ev = CAL[+b.dataset.plan], tz = CAL.p.tz, ds = d => d.toLocaleDateString('sv-SE', {timeZone: tz});
+    const local = +ev.d.toLocaleString('en-US', {timeZone: tz, hour: 'numeric', hour12: false});
+    if (ev.cat === 'llena' || ev.cat === 'super') goPlan({tg: 'moon', date: ds(new Date(ev.d.getTime() - (local < 12 ? 864e5 : 0))), mode: 'rise'});
+    else if (ev.cat === 'nueva' || ev.cat === 'vialactea') goPlan({tg: 'mw', mwdate: ds(new Date(ev.d.getTime() - 12 * 36e5))});
+    else if (ev.cat === 'eclipse') goPlan({tg: 'ecl', ecl: ev.d.getTime(), fase: null});
+    else if (ev.cat === 'meteoros') goPlan({tg: 'met', met: ev.d.getTime()});
+    else goPlan({tg: 'sun', date: ds(ev.d), mode: 'set'});
+  } else if (b.dataset.save) {
+    await put('u-' + Date.now().toString(36), calPlan(CAL[+b.dataset.save], CAL.p)); b.textContent = 'Guardado';
+  }
+});
+
+/* ================= TIMELAPSE ================= */
+const EVM = [[20, 14.5], [10, 13.5], [6, 13], [3, 12], [0, 11], [-2, 10], [-4, 8.5], [-6, 7], [-8, 5], [-10, 3], [-12, 1], [-15, -1], [-18, -3]];
+function evAt(sa, floor) {
+  let ev = sa >= 20 ? 14.5 : -3;
+  for (let i = 1; i < EVM.length; i++) { const [a1, e1] = EVM[i - 1], [a2, e2] = EVM[i]; if (sa <= a1 && sa >= a2) { ev = e2 + (e1 - e2) * (sa - a2) / (a1 - a2); break; } }
+  return Math.max(ev, floor);
+}
+function drawTl() {
+  const dur = +$('tlDur').value, clip = +$('tlClip').value, fps = +$('tlFps').value, mb = +$('tlFmt').value, sh = +$('tlShut').value || 0;
+  if (dur > 0 && clip > 0) {
+    const n = Math.ceil(clip * fps), iv = dur * 60 / n;
+    $('tlInt').textContent = fmtS(iv).replace('1/', '1/');
+    $('tlN').textContent = n.toLocaleString('es-ES') + ' fotos';
+    $('tlNc').textContent = `Ocupan unos ${nf(n * mb / 1024)} GB en la tarjeta`;
+    const warn = sh > 0 && iv < sh + 1 ? ` Ojo: con ${fmtS(sh)} de exposición el intervalo deja menos de 1 s para grabar; alarga el evento o acorta el vídeo.` : '';
+    $('tlCap').textContent = `Programa el intervalómetro cada ${nf(iv)} s.` + warn + (n > 300 ? ' Más de 300 fotos agota la batería de la NX300M: usa tu batería simulada (dummy) con alimentación externa.' : '');
+  }
+  // holy grail
+  const p = place(), date = $('hgFecha').value, mode = $('hgModo').value, iv = +$('hgInt').value, isoMax = +$('hgIso').value, floor = +$('hgFloor').value, N = ap();
+  if (!date || !isFinite(p.lat)) return;
+  const o = new A.Observer(p.lat, p.lon, 30), T = tf(p.tz);
+  const e = A.SearchRiseSet('Sun', o, mode === 'set' ? -1 : 1, midnight(date, p.tz), 1);
+  if (!e) { $('hgTab').innerHTML = ''; return; }
+  const tmax = Math.min(30, Math.max(0.5, iv - 1.5));
+  const a = mode === 'set' ? -40 : -120, b = mode === 'set' ? 120 : 40;
+  let prev = '', rows = '', under = 0;
+  for (let m = a; m <= b; m += 5) {
+    const d = new Date(e.date.getTime() + m * 6e4), sa = hor('Sun', d, o).alt, ev = evAt(sa, floor);
+    const need = N * N / 2 ** ev;
+    let iso = ISOS.find(i => i <= isoMax && need * 100 / i <= tmax) || isoMax;
+    let t = need * 100 / iso; const lack = t > tmax ? Math.log2(t / tmax) : 0; if (lack) { t = tmax; under = Math.max(under, lack); }
+    const ts = near(TS, t), k = ts + '|' + iso, ch = k !== prev && prev !== '';
+    rows += `<tr class="${ch ? 'sel' : ''}"><td>${T(d)}</td><td>${nf(sa)}°</td><td>${nf(ev)}</td><td>${fmtS(ts)}</td><td>${iso}</td><td>${ch ? 'Cambia' : ''}${lack > 0.3 ? ' · falta luz ' + nf(lack) + ' pasos' : ''}</td></tr>`;
+    prev = k;
+  }
+  $('hgTab').innerHTML = rows;
+  $('hgCap').textContent = `Diafragma fijo f/${N}, intervalo de ${iv} s (exposición máxima ${fmtS(tmax)}). ${mode === 'set' ? 'Puesta' : 'Salida'} del sol a las ${T(e.date)} en ${p.name}. La luz es una estimación para paisaje abierto: haz una prueba al empezar y suaviza el parpadeo con LRTimelapse.` + (under > 0.3 ? ' Al final falta luz: abre el diafragma, sube el ISO máximo o alarga el intervalo.' : '');
+  lab();
+}
+for (const id of ['fTl', 'fHg']) { $(id).addEventListener('input', drawTl); $(id).addEventListener('change', drawTl); }
+
+/* ================= PLANES ================= */
+function drawPlanes() {
+  const now = Date.now(), ps = items('plan').sort((x, y) => new Date(x.t) - new Date(y.t));
+  $('plList').innerHTML = ps.map(p => {
+    const tz = p.tz || 'Europe/Madrid', d = new Date(p.t), past = d.getTime() < now - 36e5;
+    return `<article class="pl${past ? ' past' : ''}"><h4>${esc(p.title)}</h4><p><b>${df(tz)(d)} · ${tf(tz)(d)}</b>${past ? ' · pasado' : ''}<br>${esc(p.note || '')}</p><div class="acts">`
+      + (p.type === 'luna' ? `<button type="button" data-open="${esc(p.id)}">Abrir en el planificador</button><button type="button" class="alt" data-kml="${esc(p.id)}">Google Earth (.kml)</button>` : '')
+      + `<a class="btn alt" href="${esc(gcal(p))}" target="_blank" rel="noopener">Google Calendar</a><button type="button" class="alt" data-ics="${esc(p.id)}">Archivo de calendario (.ics)</button>`
+      + (p.lat != null ? `<a class="btn alt" href="https://www.google.com/maps/search/?api=1&query=${+p.lat},${+p.lon}" target="_blank" rel="noopener">Maps</a>` : '')
+      + `<button type="button" class="alt" data-pdel="${esc(p.id)}">Borrar</button></div></article>`;
+  }).join('') || '<p class="big">Aún no tienes planes. Guarda uno desde Luna o desde el Calendario.</p>';
+}
+$('plList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.open || b.dataset.kml || b.dataset.ics || b.dataset.pdel, p = items('plan').find(x => x.id === id); if (!p) return;
+  if (b.dataset.open) {
+    const l = p.luna; prefs.subj = l.subj === '' ? '' : items('subj').find(s => s.id === l.subj) ? l.subj : prefs.subj;
+    $('lAlt').value = l.alt; $('lEnc').value = l.enc; $('lDesn').value = l.desn;
+    goPlan({tg: l.tg || 'moon', date: l.date, mode: l.mode, mwdate: l.mwdate, hora: l.tg === 'mw' || l.tg === 'met' ? l.hora : null, ecl: l.tg === 'ecl' ? l.evt : null, fase: l.fase, met: l.tg === 'met' ? l.evt : null});
+  } else if (b.dataset.kml) { const ok = await saveFile('plan-' + p.t.slice(0, 10) + '.kml', kml(p), 'application/vnd.google-earth.kml+xml'); $('plMsg').textContent = ok ? 'Ábrelo con Google Earth.' : 'No se pudo descargar.'; }
+  else if (b.dataset.ics) { const ok = await saveFile('plan-' + p.t.slice(0, 10) + '.ics', ics(p), 'text/calendar'); $('plMsg').textContent = ok ? 'Ábrelo para añadirlo a tu calendario con avisos 1 hora y 15 minutos antes.' : 'No se pudo descargar.'; }
+  else if (b.dataset.pdel) { if (b.dataset.sure) remove(id, 'plan'); else { b.dataset.sure = 1; b.textContent = '¿Seguro?'; } }
+});
+
+/* ================= v4: red, altitudes y puntos de interés ================= */
+const VER = '4.3';
+let ONLINE = false;
+async function fetchT(url, opt = {}, ms = 8000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { return await fetch(url, {...opt, signal: c.signal}); } finally { clearTimeout(t); }
+}
+(async () => {
+  try { const r = await fetchT('https://api.open-meteo.com/v1/elevation?latitude=42.85&longitude=-2.67', {}, 5000); if (r.ok) { ONLINE = true; refresh(); } } catch (e) {}
+})();
+async function elevs(pts) {
+  const u = 'https://api.open-meteo.com/v1/elevation?latitude=' + pts.map(p => (+p[0]).toFixed(5)).join(',') + '&longitude=' + pts.map(p => (+p[1]).toFixed(5)).join(',');
+  const r = await fetchT(u); if (!r.ok) throw new Error('elev'); return (await r.json()).elevation;
+}
+const elevUrl = pts => 'https://api.open-meteo.com/v1/elevation?latitude=' + pts.map(p => (+p[0]).toFixed(5)).join(',') + '&longitude=' + pts.map(p => (+p[1]).toFixed(5)).join(',');
+function hav(a, b, c, d) { const R = 6371, x = rad(c - a), y = rad(d - b); const q = Math.sin(x / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(y / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
+function bearing(a, b, c, d) { const p1 = rad(a), p2 = rad(c), dl = rad(d - b); return (deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))) + 360) % 360; }
+function parseCoords(t) {
+  let m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t) || /(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/.exec(t);
+  return m ? [+m[1], +m[2]] : null;
+}
+$('lAuto').addEventListener('click', async () => {
+  const s = byId('subj', prefs.subj); if (!s) return;
+  $('msg').textContent = 'Consultando el terreno…';
+  try {
+    for (let i = 0; i < 3; i++) {
+      drawLuna(); if (!lastLuna) break;
+      const r = lastLuna.res, [es, ep] = await elevs([[s.lat, s.lon], [r.la, r.lo]]);
+      const base = s.elev != null && s.elev !== '' ? +s.elev : es, nd = Math.round(base - ep);
+      if (+$('lDesn').value === nd) break; $('lDesn').value = nd;
+    }
+    drawLuna(); $('msg').textContent = 'Desnivel calculado con el modelo de terreno (Copernicus, 90 m)';
+  } catch (e) { $('msg').textContent = 'No se pudo consultar el terreno'; }
+});
+let ovRes = [], ovMsg = '';
+async function overpass() {
+  const p = place(), R = 15000;
+  ovMsg = 'Buscando en OpenStreetMap…'; drawEquipo();
+  const q = `[out:json][timeout:25];(nwr(around:${R},${p.lat},${p.lon})["height"]["man_made"~"tower|lighthouse|water_tower|windmill|chimney|obelisk"];nwr(around:${R},${p.lat},${p.lon})["height"]["building"~"church|cathedral|chapel|tower|castle"];nwr(around:${R},${p.lat},${p.lon})["height"]["historic"];nwr(around:${R},${p.lat},${p.lon})["height"]["tourism"="attraction"];node(around:${R * 2},${p.lat},${p.lon})["natural"="peak"]["name"]["ele"];);out center 80;`;
+  try {
+    const r = await fetchT('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, 30000);
+    const j = await r.json();
+    ovRes = (j.elements || []).map(e => {
+      const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+      const peak = t.natural === 'peak', h = peak ? 0 : parseFloat(String(t.height).replace(',', '.'));
+      return {name: t.name || t['name:es'] || t.man_made || t.building || 'Sin nombre', lat, lon, h: peak ? 0 : h, elev: peak ? parseFloat(t.ele) : null, shape: peak ? 'pico' : /church|cathedral|chapel/.test(t.building || '') ? 'torre' : 'generico', km: hav(p.lat, p.lon, lat, lon)};
+    }).filter(x => isFinite(x.lat) && (x.shape === 'pico' ? isFinite(x.elev) : x.h >= 15) && x.name)
+      .sort((a, b) => (b.shape === 'pico' ? b.elev / 20 : b.h) - (a.shape === 'pico' ? a.elev / 20 : a.h)).slice(0, 40);
+    ovMsg = ovRes.length ? `${ovRes.length} candidatos cerca de ${p.name}` : 'No he encontrado puntos con altura conocida en la zona.';
+  } catch (e) { ovMsg = 'No se pudo consultar OpenStreetMap.'; }
+  drawEquipo();
+}
+async function addOv(i) {
+  const o = ovRes[i]; if (!o) return; let elev = o.elev;
+  if (elev == null && ONLINE) { try { elev = Math.round((await elevs([[o.lat, o.lon]]))[0]); } catch (e) {} }
+  const d = {kind: 'subj', name: o.name, lat: +o.lat.toFixed(5), lon: +o.lon.toFixed(5), h: o.shape === 'pico' ? 2 : Math.round(o.h), shape: o.shape};
+  if (elev != null) d.elev = elev;
+  await put('u-' + Date.now().toString(36), d); ovRes.splice(i, 1); drawEquipo();
+}
+
+/* ================= VISOR RA ================= */
+const RA = {center: null, cam: false, stream: null, ori: null, key: '', paths: null, drag: null};
+function raPlace() { return place(); }
+function raBuild() {
+  const p = raPlace(), date = $('raFecha').value;
+  if (!date || !isFinite(p.lat)) return null;
+  const key = [p.lat, p.lon, date, items('subj').length].join();
+  if (RA.key === key && RA.paths) return RA.paths;
+  const o = new A.Observer(p.lat, p.lon, 30), t0 = midnight(date, p.tz), sun = [], moon = [], mw = [];
+  for (let m = 0; m <= 1440; m += 10) {
+    const d = new Date(t0.getTime() + m * 6e4), s = hor('Sun', d, o), mo = hor('Moon', d, o);
+    const g = A.Horizon(d, o, 17.761, -29.008, 'normal');
+    sun.push({m, ...s}); moon.push({m, ...mo}); mw.push({m, alt: g.altitude, az: g.azimuth, dark: s.alt < -12});
+  }
+  const subs = items('subj').map(s => {
+    const km = hav(p.lat, p.lon, s.lat, s.lon); if (km > 60 || km < 0.05) return null;
+    return {name: s.name, az: bearing(p.lat, p.lon, s.lat, s.lon), alt: deg(Math.atan((s.h + ((s.elev ?? 0) - (p.elev ?? (s.elev ?? 0)))) / (km * 1000))) - deg(km * 1000 * 0.87 / (2 * 6371000)), km};
+  }).filter(Boolean);
+  RA.key = key; RA.paths = {p, o, t0, sun, moon, mw, subs};
+  return RA.paths;
+}
+function worldVec(az, alt) { const a = rad(az), h = rad(alt); return [Math.sin(a) * Math.cos(h), Math.cos(a) * Math.cos(h), Math.sin(h)]; }
+function oriBasis(o) {
+  const a = rad(o.a), b = rad(o.b), g = rad(o.g), cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+  const m11 = cA * cG - sA * sB * sG, m12 = -cB * sA, m13 = cG * sA * sB + cA * sG;
+  const m21 = cG * sA + cA * sB * sG, m22 = cA * cB, m23 = sA * sG - cA * cG * sB;
+  const m31 = -cB * sG, m32 = sB, m33 = cB * cG;
+  const f = [-m13, -m23, -m33], r = [m11, m21, m31], u = [m12, m22, m32];
+  const th = rad((screen.orientation && screen.orientation.angle) || window.orientation || 0), c = Math.cos(th), s = Math.sin(th);
+  return {f, right: [c * r[0] - s * u[0], c * r[1] - s * u[1], c * r[2] - s * u[2]], up: [s * r[0] + c * u[0], s * r[1] + c * u[1], s * r[2] + c * u[2]]};
+}
+const dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+function raDraw() {
+  const cv = $('raCv'), P = raBuild(); if (!P || cur !== 'ra') return;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const tm = +$('raT').value, T = tf(P.p.tz), now = new Date(P.t0.getTime() + tm * 6e4);
+  const sNow = hor('Sun', now, P.o), mNow = hor('Moon', now, P.o);
+  $('raTv').textContent = T(now) + ' · ' + luz(sNow.alt).toLowerCase();
+  let proj, fovTxt = '';
+  if (RA.cam && RA.ori) {
+    const B = oriBasis(RA.ori), F = (H / 2) / Math.tan(rad(+$('raF').value) / 2), off = +$('raO').value;
+    proj = (az, alt) => { const w = worldVec(az + off, alt), z = dot(w, B.f); if (z <= 0.05) return null; return [W / 2 + dot(w, B.right) / z * F, H / 2 - dot(w, B.up) / z * F]; };
+    const hd = (deg(Math.atan2(B.f[0], B.f[1])) - off + 360) % 360;
+    fovTxt = `Rumbo ${Math.round(hd)}° · inclinación ${Math.round(deg(Math.asin(B.f[2])))}°`;
+    x.clearRect(0, 0, W, H);
+  } else {
+    if (RA.center == null) RA.center = mNow.alt > -5 ? mNow.az : sNow.az;
+    const fov = +$('raZ').value, k = W / fov, hy = H * 0.68, c = RA.center;
+    proj = (az, alt) => { const dx = ((az - c + 540) % 360) - 180; if (Math.abs(dx) > fov / 2 + 8) return null; return [W / 2 + dx * k, hy - alt * k]; };
+    const [c1, c2] = sky(sNow.alt), g = x.createLinearGradient(0, 0, 0, hy);
+    g.addColorStop(0, c1); g.addColorStop(1, c2); x.fillStyle = g; x.fillRect(0, 0, W, hy);
+    x.fillStyle = '#0c0d18'; x.fillRect(0, hy, W, H - hy);
+    $('raZv').textContent = fov + '°';
+  }
+  x.font = '13px Inter,system-ui,sans-serif'; x.textAlign = 'center'; x.lineWidth = 1;
+  // horizonte y rejilla
+  const line = (pts, col, w, dash) => { x.strokeStyle = col; x.lineWidth = w; x.setLineDash(dash || []); x.beginPath(); let pen = false; for (const q of pts) { if (!q) { pen = false; continue; } if (!pen) { x.moveTo(q[0], q[1]); pen = true; } else x.lineTo(q[0], q[1]); } x.stroke(); x.setLineDash([]); };
+  for (const alt of [0, 10, 20, 30, 45, 60]) { const pts = []; for (let az = 0; az <= 360; az += 2) pts.push(proj(az, alt)); line(pts, alt ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.55)', alt ? 1 : 1.5); }
+  const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  for (let az = 0; az < 360; az += 15) { const q = proj(az, 0); if (!q) continue; x.fillStyle = az % 45 ? 'rgba(255,255,255,.45)' : '#fff'; x.fillText(az % 45 ? String(az) : CARD[az / 45], q[0], q[1] + (az % 45 ? 16 : 20)); }
+  // trayectorias
+  const path = (arr, col, lbl, cond) => {
+    line(arr.map(p => p.alt > -6 && (!cond || cond(p)) ? proj(p.az, p.alt) : null), col, 2, lbl ? null : [6, 6]);
+    if (lbl) for (const p of arr) if (p.m % 60 === 0 && p.alt > -2) { const q = proj(p.az, p.alt); if (!q) continue; x.fillStyle = col; x.beginPath(); x.arc(q[0], q[1], 3, 0, 7); x.fill(); x.fillText(String(p.m / 60).padStart(2, '0'), q[0], q[1] - 8); }
+  };
+  path(P.sun, '#ffd27a', true); path(P.moon, '#f4efe0', true); path(P.mw, '#b48cff', false, p => p.dark);
+  // sujetos
+  const placed = [];
+  for (const s of P.subs.map(s => ({...s, a: proj(s.az, 0), b: proj(s.az, Math.max(s.alt, 0.3))})).filter(s => s.a && s.b).sort((u, v) => u.km - v.km)) {
+    x.strokeStyle = '#42CFFC'; x.lineWidth = 3; x.beginPath(); x.moveTo(s.a[0], s.a[1]); x.lineTo(s.b[0], s.b[1]); x.stroke();
+    const t = `${s.name.split(' (')[0]} · ${nf(s.km)} km`, w = x.measureText(t).width + 8; let y = s.b[1] - 10;
+    while (placed.some(q => Math.abs(q.x - s.b[0]) < (q.w + w) / 2 && Math.abs(q.y - y) < 16)) y -= 17;
+    placed.push({x: s.b[0], y, w});
+    if (y < s.b[1] - 12) { x.strokeStyle = 'rgba(66,207,252,.5)'; x.lineWidth = 1; x.beginPath(); x.moveTo(s.b[0], s.b[1]); x.lineTo(s.b[0], y + 4); x.stroke(); }
+    x.fillStyle = 'rgba(29,31,51,.75)'; x.fillRect(s.b[0] - w / 2, y - 13, w, 17); x.fillStyle = '#42CFFC'; x.fillText(t, s.b[0], y);
+  }
+  // cuerpos a la hora elegida
+  const body = (h, col, r, lbl) => { const q = proj(h.az, h.alt); if (!q || h.alt < -3) return; x.fillStyle = col; x.beginPath(); x.arc(q[0], q[1], r, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = '600 14px Inter,system-ui,sans-serif'; x.fillText(lbl, q[0], q[1] + r + 18); x.font = '13px Inter,system-ui,sans-serif'; };
+  const il = Math.round(A.Illumination('Moon', now).phase_fraction * 100);
+  body(sNow, '#ffd27a', 10, `Sol ${Math.round(sNow.az)}° · ${nf(sNow.alt)}°`);
+  body(mNow, '#f4efe0', 10, `Luna ${il} % · ${Math.round(mNow.az)}° · ${nf(mNow.alt)}°`);
+  if (fovTxt) { x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(8, 8, 250, 26); x.fillStyle = '#fff'; x.textAlign = 'left'; x.fillText(fovTxt, 16, 26); x.textAlign = 'center'; }
+  $('raFv').textContent = $('raF').value + '°'; $('raOv').textContent = (+$('raO').value > 0 ? '+' : '') + $('raO').value + '°';
+}
+function raLoop() { if (!RA.cam || cur !== 'ra') return; raDraw(); requestAnimationFrame(raLoop); }
+function onOri(e) { if (e.alpha == null) return; if (e.type === 'deviceorientation' && RA.ori && RA.ori.abs) return; let a = e.alpha; if (e.webkitCompassHeading != null) a = (360 - e.webkitCompassHeading + 360) % 360; RA.ori = {a, b: e.beta, g: e.gamma, abs: e.type === 'deviceorientationabsolute' || e.webkitCompassHeading != null}; }
+async function raCamOn() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') { if (await DeviceOrientationEvent.requestPermission() !== 'granted') throw new Error('perm'); }
+    const s = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false});
+    RA.stream = s; const v = $('raVid'); v.srcObject = s; v.hidden = false; await v.play();
+    addEventListener('deviceorientationabsolute', onOri); addEventListener('deviceorientation', onOri);
+    RA.cam = true; document.querySelector('.rawrap').classList.add('cam');
+    for (const el of document.querySelectorAll('.camonly')) el.hidden = false; $('raZl').hidden = true;
+    $('raCam').textContent = 'Volver al panorama';
+    $('raMsg').textContent = 'Apunta con el móvil. Si la luna o el sol no coinciden con su marca, ajusta el campo de visión y la corrección de brújula. Aléjate de objetos metálicos.';
+    setTimeout(() => { if (!RA.ori) $('raMsg').textContent = 'La cámara funciona, pero el navegador no da la brújula del móvil: la superposición no se puede orientar.'; }, 2500);
+    raLoop();
+  } catch (e) {
+    raCamOff();
+    $('raMsg').textContent = 'Aquí no se permite usar la cámara ni la brújula (dentro de Claude están bloqueadas). Funcionan con PEP abierto como web propia en el navegador del móvil. Mientras, usa el panorama.';
+  }
+}
+function raCamOff() {
+  if (RA.stream) for (const t of RA.stream.getTracks()) t.stop();
+  RA.stream = null; RA.cam = false; RA.ori = null; $('raVid').hidden = true; document.querySelector('.rawrap').classList.remove('cam');
+  removeEventListener('deviceorientationabsolute', onOri); removeEventListener('deviceorientation', onOri);
+  for (const el of document.querySelectorAll('.camonly')) el.hidden = true; $('raZl').hidden = false; $('raCam').textContent = 'Usar cámara y brújula';
+}
+$('raCam').addEventListener('click', () => { if (RA.cam) { raCamOff(); raDraw(); } else raCamOn(); });
+for (const id of ['fRa', 'fRa0']) { $(id).addEventListener('input', () => { if (id === 'fRa0') { $('eFecha').value = $('raFecha').value; RA.key = ''; } raDraw(); }); }
+document.querySelectorAll('[data-ctr]').forEach(b => b.addEventListener('click', () => {
+  const P = raBuild(); if (!P) return; const now = new Date(P.t0.getTime() + +$('raT').value * 6e4);
+  if (b.dataset.ctr === 'mw') { const best = P.mw.filter(p => p.dark && p.alt > 0).sort((a, c) => c.alt - a.alt)[0]; if (best) { RA.center = best.az; $('raT').value = Math.min(1435, best.m); } else { $('raMsg').textContent = 'Esta noche el núcleo de la Vía Láctea no sube sobre el horizonte con cielo oscuro.'; } }
+  else RA.center = hor(b.dataset.ctr === 'sun' ? 'Sun' : 'Moon', now, P.o).az;
+  raDraw();
+}));
+$('raCv').addEventListener('pointerdown', e => { if (RA.cam) return; RA.drag = {x: e.clientX, c: RA.center}; $('raCv').setPointerCapture(e.pointerId); });
+$('raCv').addEventListener('pointermove', e => { if (!RA.drag) return; const k = $('raCv').clientWidth / +$('raZ').value; RA.center = (RA.drag.c - (e.clientX - RA.drag.x) / k + 360) % 360; raDraw(); });
+$('raCv').addEventListener('pointerup', () => { RA.drag = null; });
+function drawRa() {
+  if (!$('raFecha').value) $('raFecha').value = $('eFecha').value;
+  const P = raBuild();
+  if (P && RA.firstT == null) {
+    const today = new Date().toLocaleDateString('sv-SE', {timeZone: P.p.tz});
+    if ($('raFecha').value === today) { const n = new Date(); $('raT').value = Math.round((n - P.t0) / 6e4 / 5) * 5; }
+    RA.firstT = 1;
+  }
+  raDraw();
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
+
+/* ================= MAPA ================= */
+const MP = {map: null, me: null, lay: null, errs: 0, ok: 0, play: null, base: null};
+function mapTz() { const p = MP.me ? MP.me.getLatLng() : null; return p ? zoneFor({lat: p.lat, lon: p.lng}) : place().tz; }
+function mapInit() {
+  if (MP.map || !window.L) return !!MP.map;
+  const p = place();
+  MP.map = L.map('map', {zoomControl: true}).setView([p.lat, p.lon], 12);
+  const bases = {
+    'Mapa': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}),
+    'Satélite': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics'}),
+    'Relieve': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom: 17, attribution: '© OpenTopoMap (CC-BY-SA)'})};
+  bases['Mapa'].addTo(MP.map); L.control.layers(bases, null, {position: 'topright'}).addTo(MP.map);
+  for (const b of Object.values(bases)) { b.on('tileerror', () => { MP.errs++; tileNote(); }); b.on('tileload', () => { MP.ok++; tileNote(); }); }
+  MP.lay = L.layerGroup().addTo(MP.map);
+  MP.me = L.marker([p.lat, p.lon], {draggable: true, icon: L.divIcon({className: 'pin me', iconSize: [24, 24], iconAnchor: [12, 12]}), title: 'Tu posición (arrástrala)'}).addTo(MP.map);
+  MP.me.on('drag', mapDraw);
+  MP.map.on('click', e => { MP.me.setLatLng(e.latlng); mapDraw(); });
+  MP.map.on('zoomend', mapDraw);
+  return true;
+}
+function tileNote() {
+  $('mNote').textContent = MP.ok ? 'Toca el mapa o arrastra el punto violeta para cambiar tu posición. Toca un punto de interés para elegirlo como sujeto.'
+    : MP.errs > 2 ? 'Aquí no se carga el mapa de fondo (dentro de Claude están bloqueados los mapas externos); con PEP abierto como web lo verás con calles, satélite o relieve. Las líneas, tus lugares y tus puntos de interés sí funcionan.' : '';
+}
+function mapTime() {
+  const tz = mapTz(), ds = $('mFecha').value || new Date().toLocaleDateString('sv-SE', {timeZone: tz});
+  const t0 = midnight(ds, tz); return {t0, d: new Date(t0.getTime() + +$('mT').value * 6e4), tz};
+}
+function mapDraw() {
+  if (!MP.map || cur !== 'mapa') return;
+  const ll = MP.me.getLatLng(), o = new A.Observer(ll.lat, ll.lng, 30), {t0, d, tz} = mapTime(), T = tf(tz);
+  const b = MP.map.getBounds(), R = Math.max(300, MP.map.distance(b.getNorthWest(), b.getSouthEast()) * 0.42);
+  const end = (az, k = 1) => { const [la, lo] = dest(ll.lat, ll.lng, az, R * k); return [la, lo]; };
+  MP.lay.clearLayers();
+  const line = (az, col, w, dash, k, tip) => L.polyline([[ll.lat, ll.lng], end(az, k)], {color: col, weight: w, dashArray: dash, opacity: .95, interactive: !!tip}).bindTooltip(tip || '', {sticky: true}).addTo(MP.lay);
+  const rs = (body, dir) => { const r = A.SearchRiseSet(body, o, dir, t0, 1); return r && r.date < new Date(t0.getTime() + 864e5) ? r.date : null; };
+  const sun = hor('Sun', d, o), moon = hor('Moon', d, o), g = A.Horizon(d, o, 17.761, -29.008, 'normal');
+  const il = A.Illumination('Moon', d).phase_fraction;
+  for (const [body, dir, col, nm] of [['Sun', 1, '#ffd27a', 'Salida del sol'], ['Sun', -1, '#ff9f43', 'Puesta del sol'], ['Moon', 1, '#9fd8ff', 'Salida de la luna'], ['Moon', -1, '#6f8fbf', 'Puesta de la luna']]) {
+    const t = rs(body, dir); if (t) { const h = hor(body, t, o); line(h.az, col, 3, null, 1, `${nm}: ${T(t)} · ${Math.round(h.az)}°`); }
+  }
+  if (sun.alt > -6) line(sun.az, '#ffd27a', 7, null, 0.8, `Sol a las ${T(d)}: ${nf(sun.alt)}°`);
+  if (moon.alt > 0) line(moon.az, '#f4efe0', 6, null, 0.8, `Luna a las ${T(d)}: ${nf(moon.alt)}° · ${Math.round(il * 100)} %`);
+  if (g.altitude > 0 && sun.alt < -12) line(g.azimuth, '#b48cff', 5, '8 6', 0.7, `Núcleo de la Vía Láctea: ${nf(g.altitude)}°`);
+  // puntos de interés y sujeto
+  const s = subj();
+  for (const q of items('subj')) {
+    const isS = s && q.id === s.id;
+    const m = L.marker([q.lat, q.lon], {icon: L.divIcon({className: 'pin sub' + (isS ? ' on' : ''), iconSize: isS ? [18, 18] : [12, 12], iconAnchor: isS ? [9, 9] : [6, 6]}), title: q.name}).addTo(MP.lay);
+    m.bindTooltip(esc(q.name), {direction: 'top', permanent: isS});
+    m.on('click', () => { prefs.subj = q.id; savePrefs(); lunaUI(); mapDraw(); });
+  }
+  for (const q of items('place')) L.circleMarker([q.lat, q.lon], {radius: 4, color: '#A9ADCF', weight: 1, fillOpacity: .6}).bindTooltip(esc(q.name)).addTo(MP.lay);
+  const set = (i, v) => { $(i).textContent = v; };
+  $('mTv').textContent = df(tz)(d) + ' · ' + T(d) + ' · ' + luz(sun.alt).toLowerCase();
+  set('mSun', `${Math.round(sun.az)}° · ${nf(sun.alt)}°`);
+  set('mMoon', moon.alt > -1 ? `${Math.round(moon.az)}° · ${nf(moon.alt)}° · ${Math.round(il * 100)} %` : `Bajo el horizonte · ${Math.round(il * 100)} %`);
+  set('mCore', g.altitude > 0 ? `${Math.round(g.azimuth)}° · ${nf(g.altitude)}°` + (sun.alt < -18 ? '' : ' (cielo claro)') : 'Bajo el horizonte');
+  set('mShadow', sun.alt > 0.5 ? fmtD(1 / Math.tan(rad(sun.alt))) : '–');
+  if (s) {
+    const km = hav(ll.lat, ll.lng, s.lat, s.lon), bz = bearing(ll.lat, ll.lng, s.lat, s.lon);
+    const H = s.h + (+$('lDesn').value || 0), ang = deg(Math.atan(H / (km * 1000))) - deg(km * 1000 * 0.87 / (2 * 6371000));
+    L.polyline([[ll.lat, ll.lng], [s.lat, s.lon]], {color: '#42CFFC', weight: 3, dashArray: '2 6'}).addTo(MP.lay);
+    set('mSub', `${nf(km)} km · ${Math.round(bz)}° · ${nf(ang)}° de alto`);
+    const dm = Math.abs(((moon.az - bz + 540) % 360) - 180), dsn = Math.abs(((sun.az - bz + 540) % 360) - 180);
+    $('mSubL').textContent = s.name.split(' (')[0] + (moon.alt > 0 && dm < 3 ? ' · ¡luna casi alineada!' : sun.alt > -1 && dsn < 3 ? ' · ¡sol casi alineado!' : '');
+  } else { set('mSub', 'Toca uno en el mapa'); $('mSubL').textContent = 'Sujeto'; }
+}
+function drawMapa() {
+  if (!$('mFecha').value) { const tz = place().tz; $('mFecha').value = new Date().toLocaleDateString('sv-SE', {timeZone: tz}); const n = new Date(); $('mT').value = Math.round((n - midnight($('mFecha').value, tz)) / 6e4); }
+  if (!mapInit()) { $('mNote').textContent = 'No se pudo cargar el mapa.'; return; }
+  setTimeout(() => { MP.map.invalidateSize(); mapDraw(); }, 50);
+}
+$('fMap').addEventListener('input', mapDraw);
+$('mNow').addEventListener('click', () => { const tz = mapTz(), n = new Date(); $('mFecha').value = n.toLocaleDateString('sv-SE', {timeZone: tz}); $('mT').value = Math.round((n - midnight($('mFecha').value, tz)) / 6e4); mapDraw(); });
+$('mPlace').addEventListener('click', () => { const p = place(); MP.me.setLatLng([p.lat, p.lon]); MP.map.setView([p.lat, p.lon], 12); mapDraw(); });
+$('mPlan').addEventListener('click', () => {
+  if (!lastLuna) { $('mNote').textContent = 'Primero calcula un plan en la pestaña Plan.'; return; }
+  const r = lastLuna.res, tz = lastLuna.tz, ds = r.d.toLocaleDateString('sv-SE', {timeZone: tz});
+  $('mFecha').value = ds; $('mT').value = Math.round((r.d - midnight(ds, tz)) / 6e4);
+  MP.me.setLatLng([r.la, r.lo]); const s = subj();
+  if (s) MP.map.fitBounds([[r.la, r.lo], [s.lat, s.lon]], {padding: [60, 60], maxZoom: 15}); else MP.map.setView([r.la, r.lo], 13);
+  mapDraw();
+});
+$('mPlay').addEventListener('click', () => {
+  if (MP.play) { clearInterval(MP.play); MP.play = null; $('mPlay').textContent = 'Reproducir'; return; }
+  $('mPlay').textContent = 'Pausa';
+  MP.play = setInterval(() => { let v = +$('mT').value + 5; if (v > 1439) v = 0; $('mT').value = v; mapDraw(); if (cur !== 'mapa') { clearInterval(MP.play); MP.play = null; $('mPlay').textContent = 'Reproducir'; } }, 120);
+});
+$('lMap').addEventListener('click', () => { location.hash = 'mapa'; setTimeout(() => $('mPlan').click(), 120); });
+
+/* ================= BUSCADOR DE ALINEACIONES ================= */
+let BUS = {run: 0, res: []};
+function busUI() {
+  const ss = items('subj'), p = place();
+  const sel = $('bSuj').value || prefs.subj || (ss[0] && ss[0].id);
+  $('bSuj').innerHTML = ss.map(s => [s, hav(p.lat, p.lon, s.lat, s.lon)]).sort((a, b) => a[1] - b[1]).map(([s, k]) => `<option value="${esc(s.id)}"${s.id === sel ? ' selected' : ''}>${esc(s.name)} · ${Math.round(k)} km</option>`).join('');
+  if (!$('bIni').value) { const tz = p.tz, n = new Date(); $('bIni').value = n.toLocaleDateString('sv-SE', {timeZone: tz}); $('bFin').value = new Date(n.getTime() + 365 * 864e5).toLocaleDateString('sv-SE', {timeZone: tz}); }
+  busVis();
+}
+function busVis() {
+  const fijo = $('bModo').value === 'fijo';
+  document.querySelectorAll('#fBus .libre').forEach(e => { e.hidden = fijo; });
+  document.querySelectorAll('#fBus .fijo').forEach(e => { e.hidden = !fijo; });
+  document.querySelectorAll('#fBus .moononly').forEach(e => { e.hidden = $('bTg').value !== 'moon'; });
+}
+$('bModo').addEventListener('change', busVis); $('bTg').addEventListener('change', busVis);
+const bennett = h => 1 / Math.tan(rad(h + 7.31 / (h + 4.4))) / 60;
+function lightOk(sa, want) { return !want || (want === 'tw' ? sa > -6 && sa < 6 : sa < -6); }
+$('fBus').addEventListener('submit', async e => {
+  e.preventDefault();
+  const run = ++BUS.run, body = $('bTg').value === 'sun' ? 'Sun' : 'Moon', s = items('subj').find(x => x.id === $('bSuj').value);
+  if (!s) return;
+  const tz = s.tz || zoneFor(s), a = midnight($('bIni').value, tz), b = midnight($('bFin').value, tz), days = Math.min(1100, Math.round((b - a) / 864e5));
+  const want = $('bLuz').value, ilMin = body === 'Moon' ? +$('bIl').value / 100 : 0, res = [];
+  const fijo = $('bModo').value === 'fijo';
+  let me = null, bz = 0, el = 0, D = 0;
+  if (fijo) {
+    const ll = MP.me ? MP.me.getLatLng() : null; me = ll ? {lat: ll.lat, lon: ll.lng} : place();
+    D = hav(me.lat, me.lon, s.lat, s.lon) * 1000; bz = bearing(me.lat, me.lon, s.lat, s.lon);
+    el = deg(Math.atan((s.h + (+$('lDesn').value || 0)) / D)) - deg(D * 0.87 / (2 * 6371000));
+    if (D < 50) { $('bMsg').textContent = 'Tu punto del mapa está encima del sujeto: muévelo en la pestaña Mapa.'; return; }
+  }
+  const o = new A.Observer((me || s).lat, (me || s).lon, 30);
+  $('bRes').innerHTML = '';
+  for (let i = 0; i <= days; i++) {
+    if (run !== BUS.run) return;
+    if (i % 15 === 0) { $('bMsg').textContent = `Buscando… ${Math.round(i / days * 100)} %`; await new Promise(r => setTimeout(r, 0)); }
+    const d0 = new Date(a.getTime() + i * 864e5);
+    if (!fijo) {
+      const altT = +$('bAlt').value, geo = altT - bennett(altT);
+      for (const dir of $('bMom').value === 'both' ? [1, -1] : [$('bMom').value === 'rise' ? 1 : -1]) {
+        const t = A.SearchAltitude(body, o, dir, d0, 1, geo); if (!t || t.date >= new Date(d0.getTime() + 864e5)) continue;
+        const h = hor(body, t.date, o), il = body === 'Moon' ? A.Illumination('Moon', t.date).phase_fraction : 1;
+        if (il < ilMin) continue;
+        const r = align(s, {d: t.date, alt: h.alt, az: h.az, dist: h.dist, body, r: radOf(body, h.dist)});
+        if (!r || r.bad || r.dm / 1000 > +$('bDist').value || !lightOk(r.sun.alt, want)) continue;
+        res.push({d: t.date, dir, alt: altT, az: r.az, il, sun: r.sun.alt, dm: r.dm, la: r.la, lo: r.lo});
+      }
+    } else {
+      let prev = null;
+      for (let m = 0; m <= 1440; m += 8) {
+        const d = new Date(d0.getTime() + m * 6e4), h = hor(body, d, o), df0 = ((h.az - bz + 540) % 360) - 180;
+        if (prev && Math.sign(df0) !== Math.sign(prev.df) && Math.abs(df0) < 10 && h.alt > el - 4 && h.alt < el + 4) {
+          let lo2 = prev.d.getTime(), hi = d.getTime(), dl = prev.df;
+          for (let k = 0; k < 12; k++) { const mid = (lo2 + hi) / 2, hm = hor(body, new Date(mid), o), dm2 = ((hm.az - bz + 540) % 360) - 180; if (Math.sign(dm2) === Math.sign(dl)) { lo2 = mid; dl = dm2; } else hi = mid; }
+          const tt = new Date((lo2 + hi) / 2), hh = hor(body, tt, o), r0 = radOf(body, hh.dist);
+          if (Math.abs(hh.alt - el) <= r0 + 0.6) {
+            const il = body === 'Moon' ? A.Illumination('Moon', tt).phase_fraction : 1, sa = hor('Sun', tt, o).alt;
+            if (il >= ilMin && lightOk(sa, want)) res.push({d: tt, az: hh.az, alt: hh.alt, il, sun: sa, off: hh.alt - el});
+          }
+        }
+        prev = {d, df: df0};
+      }
+    }
+  }
+  res.sort((x, y) => x.d - y.d);
+  BUS.res = res; BUS.s = s; BUS.fijo = fijo; BUS.me = me; BUS.body = body;
+  $('bMsg').textContent = res.length ? `${res.length} oportunidades ${fijo ? 'desde tu punto del mapa' : 'con su punto de disparo'} para ${s.name}.` : 'No hay ninguna con esas condiciones. Prueba a ampliar fechas, distancia o tipo de luz.';
+  const T = tf(tz), Dd = d => d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
+  $('bRes').innerHTML = res.slice(0, 200).map((r, i) => `<article class="pl"><h4>${Dd(r.d)} · ${T(r.d)}</h4><p>${fijo ? `${body === 'Sun' ? 'Sol' : 'Luna'} ${r.off > 0 ? 'sobre' : 'en'} la punta (${r.off >= 0 ? '+' : ''}${nf(r.off)}°), azimut ${nf(r.az)}°` : `${r.dir > 0 ? 'Salida' : 'Puesta'} a ${nf(r.alt)}°, azimut ${nf(r.az)}°, desde ${nf(r.dm / 1000)} km`}${body === 'Moon' ? ` · luna al ${Math.round(r.il * 100)} %` : ''} · ${luz(r.sun).toLowerCase()}</p><div class="acts">${fijo ? `<button type="button" data-bm="${i}">Ver en el mapa</button>` : `<button type="button" data-bp="${i}">Planificar</button><a class="btn alt" href="https://www.google.com/maps/search/?api=1&query=${r.la.toFixed(5)},${r.lo.toFixed(5)}" target="_blank" rel="noopener">Maps</a>`}</div></article>`).join('');
+});
+$('bRes').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const r = BUS.res[+(b.dataset.bp ?? b.dataset.bm)], s = BUS.s, tz = s.tz || zoneFor(s); if (!r) return;
+  prefs.subj = s.id; savePrefs();
+  if (b.dataset.bp) { $('lAlt').value = r.alt; goPlan({tg: BUS.body === 'Sun' ? 'sun' : 'moon', date: r.d.toLocaleDateString('sv-SE', {timeZone: tz}), mode: r.dir > 0 ? 'rise' : 'set'}); }
+  else {
+    const ds = r.d.toLocaleDateString('sv-SE', {timeZone: tz}); location.hash = 'mapa';
+    setTimeout(() => { $('mFecha').value = ds; $('mT').value = Math.round((r.d - midnight(ds, tz)) / 6e4); if (BUS.me) MP.me.setLatLng([BUS.me.lat, BUS.me.lon]); lunaUI(); MP.map.fitBounds([[BUS.me.lat, BUS.me.lon], [s.lat, s.lon]], {padding: [60, 60], maxZoom: 15}); mapDraw(); }, 150);
+  }
+});
+function drawBuscar() { busUI(); }
+
+/* ================= GEODESIA: línea de visión ================= */
+$('mLos').addEventListener('click', async () => {
+  const s = subj(); if (!s || !MP.me) { $('mGeo').textContent = 'Elige un sujeto tocándolo en el mapa.'; return; }
+  if (!ONLINE) { $('mGeo').textContent = 'La línea de visión necesita el modelo de terreno, que solo se puede consultar con PEP abierto como web (no dentro de Claude).'; $('mProf').innerHTML = ''; return; }
+  const ll = MP.me.getLatLng(), D = hav(ll.lat, ll.lng, s.lat, s.lon) * 1000, bz = bearing(ll.lat, ll.lng, s.lat, s.lon), N = 60;
+  const pts = []; for (let i = 0; i <= N; i++) pts.push(dest(ll.lat, ll.lng, bz, D * i / N));
+  $('mGeo').textContent = 'Consultando el terreno…';
+  try {
+    const ev = await elevs(pts), kc = 0.87 / (2 * 6371000), eye = ev[0] + 1.7;
+    const base = s.elev != null ? +s.elev : ev[N], top = base + s.h;
+    const angT = Math.atan((top - eye - kc * D * D) / D);
+    let blk = null, maxA = -9;
+    for (let i = 1; i < N; i++) { const x = D * i / N, a = Math.atan((ev[i] - eye - kc * x * x) / x); if (a > maxA) maxA = a; if (!blk && a > angT) blk = {x, e: ev[i]}; }
+    const desn = Math.round(base - ev[0]);
+    $('mGeo').textContent = `Tu punto: ${Math.round(ev[0])} m · base del sujeto: ${Math.round(base)} m · desnivel ${desn > 0 ? '+' : ''}${desn} m. ` + (blk ? `El relieve tapa la vista a ${nf(blk.x / 1000)} km (${Math.round(blk.e)} m).` : `El relieve no tapa la punta del sujeto (edificios y árboles no están en el modelo).`);
+    $('mDesn').hidden = false; $('mDesn').dataset.v = desn;
+    // perfil
+    const W = fitW('mProf', 160), pad = 30, mn = Math.min(...ev, eye) - 5, mx = Math.max(...ev, top) + 5, X = i => pad + (W - 2 * pad) * i / N, Y = e => 140 - (e - mn) / (mx - mn) * 120;
+    $('mProf').innerHTML = `<path d="M${X(0)},150 ${ev.map((e, i) => `L${X(i).toFixed(1)},${Y(e).toFixed(1)}`).join(' ')} L${X(N)},150Z" fill="#45497A"/><line x1="${X(0)}" y1="${Y(eye)}" x2="${X(N)}" y2="${Y(top)}" stroke="${blk ? '#FC3C4B' : '#2DECC1'}" stroke-width="2" stroke-dasharray="6 4"/><line x1="${X(N)}" y1="${Y(base)}" x2="${X(N)}" y2="${Y(top)}" stroke="#42CFFC" stroke-width="4"/><circle cx="${X(0)}" cy="${Y(eye)}" r="5" fill="#A883F2"/><text x="${X(0)}" y="14" fill="#A9ADCF" font-size="12" font-family="${FONT}">Tú</text><text x="${X(N)}" y="14" fill="#A9ADCF" font-size="12" font-family="${FONT}" text-anchor="end">${esc(s.name.split(' (')[0])} · ${nf(D / 1000)} km</text>`;
+  } catch (e) { $('mGeo').textContent = 'No se pudo consultar el terreno.'; }
+});
+$('mDesn').addEventListener('click', () => { $('lDesn').value = $('mDesn').dataset.v; $('mGeo').textContent += ' Desnivel aplicado al plan.'; mapDraw(); });
+
+/* ================= TRAZAS Y ESTRELLA POLAR ================= */
+try { A.DefineStar('Star1', 2.5303, 89.2641, 433); } catch (e) {}
+function drawTrazas() {
+  const c = cam(), f = focal(), dur = +$('trDur').value, ex = +$('trExp').value, gap = +$('trGap').value, dec = +$('trDir').value;
+  if (dur > 0) {
+    const arc = 15.041 * dur / 60, hf = 2 * deg(Math.atan(c.sw / 2 / f)), px = arc * Math.cos(rad(dec)) / hf * c.px;
+    $('trArc').textContent = nf(arc) + '° alrededor del polo';
+    $('trPx').textContent = Math.round(px).toLocaleString('es-ES') + ' px (' + Math.round(px / c.px * 100) + ' % del ancho)';
+    if (ex > 0) { const n = Math.ceil(dur * 60 / (ex + gap)); $('trN').textContent = n + ' fotos'; $('trNc').textContent = `Unos ${nf(n * 25 / 1024)} GB en RAW. Apílalas con StarStaX o Sequator; deja el intervalómetro en ${fmtS(ex)} + ${gap} s.`; }
+    const npf = (35 * ap() + 30 * c.sw / c.px * 1000) / f;
+    $('trCap').textContent = `Con ${f} mm, una estrella deja de verse puntual a partir de ${fmtS(npf)} (NPF). ${dur >= 30 ? 'Para trazas largas, apila muchas fotos cortas mejor que una sola exposición: menos ruido y sin sobrecalentar el sensor.' : ''}`;
+  }
+  const p = place(), ds = $('poF').value, hm = $('poH').value;
+  if (!ds || !hm || !isFinite(p.lat)) return;
+  const t0 = midnight(ds, p.tz), [hh, mi] = hm.split(':').map(Number), d = new Date(t0.getTime() + (hh * 60 + mi) * 6e4);
+  const o = new A.Observer(p.lat, p.lon, 30), e = A.Equator('Star1', d, o, true, true), h = A.Horizon(d, o, e.ra, e.dec, 'normal');
+  const lst = (A.SiderealTime(d) + p.lon / 15 + 48) % 24, ha = (lst - e.ra + 48) % 24, ang = (360 - ha * 15) % 360, clock = ang / 30;
+  const ck = (x => { let hh2 = Math.floor(x), mm = Math.round((x - hh2) * 60); if (mm === 60) { hh2++; mm = 0; } return (hh2 % 12 || 12) + ':' + String(mm).padStart(2, '0'); });
+  $('poAlt').textContent = `${nf(h.altitude)}° · azimut ${nf(h.azimuth)}°`;
+  const C = 120, R = 80, px2 = C + Math.sin(rad(ang)) * R, py2 = C - Math.cos(rad(ang)) * R;
+  let marks = ''; for (let i = 0; i < 12; i++) { const a = rad(i * 30); marks += `<text x="${C + Math.sin(a) * (R + 22)}" y="${C - Math.cos(a) * (R + 22) + 5}" fill="#A9ADCF" font-size="13" font-family="${FONT}" text-anchor="middle">${i || 12}</text>`; }
+  $('poDial').innerHTML = `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="#45497A" stroke-width="2"/>${marks}<line x1="${C - 8}" y1="${C}" x2="${C + 8}" y2="${C}" stroke="#A9ADCF"/><line x1="${C}" y1="${C - 8}" x2="${C}" y2="${C + 8}" stroke="#A9ADCF"/><line x1="${C}" y1="${C}" x2="${px2}" y2="${py2}" stroke="#42CFFC" stroke-dasharray="3 4"/><circle cx="${px2}" cy="${py2}" r="7" fill="#fff"/><text x="${C}" y="${C + 26}" fill="#A9ADCF" font-size="12" font-family="${FONT}" text-anchor="middle">Polo</text>`;
+  $('poCap').textContent = `Mirando al norte a simple vista, la polar está en la posición de las ${ck(clock)} alrededor del polo celeste (a ${nf(90 - e.dec, 2)}° de él). En un buscador polar que invierte la imagen, búscala en la posición de las ${ck((clock + 6) % 12)}. Desde ${p.name}, el polo está a ${nf(p.lat)}° de altura sobre el norte.`;
+}
+for (const id of ['fTr', 'fPol']) { $(id).addEventListener('input', drawTrazas); $(id).addEventListener('change', drawTrazas); }
+$('poNow').addEventListener('click', () => { const tz = place().tz, n = new Date(); $('poF').value = n.toLocaleDateString('sv-SE', {timeZone: tz}); $('poH').value = n.toLocaleTimeString('es-ES', {timeZone: tz, hour: '2-digit', minute: '2-digit'}); drawTrazas(); });
+
+/* ================= navegación ================= */
+const VIEWS = {
+  luna: ['luna', 'luna', 'Planificador', 'Luna, sol, eclipses, Vía Láctea y meteoros: cuándo, hacia dónde y desde dónde disparar, con o sin sujeto.'],
+  efemerides: ['efem', 'efem', 'Sol, luna y Vía Láctea', 'Horas de luz, fases y ventanas de cielo oscuro para un lugar y un día.'],
+  buscar: ['buscar', 'luna', 'Buscador de alineaciones', 'Qué días y desde dónde la luna o el sol quedan justo sobre tu sujeto.'],
+  mapa: ['mapa', 'luna', 'Mapa', 'Desde tu posición: líneas de salida y puesta del sol y de la luna, su posición a cada hora y la del núcleo de la Vía Láctea.'],
+  ra: ['ra', 'efem', 'Visor del cielo', 'Dónde estarán el sol, la luna y la Vía Láctea sobre tu horizonte, con tus sujetos.'],
+  calendario: ['cal', 'cal', 'Calendario del cielo', 'Lunas llenas, superlunas, eclipses, lluvias de meteoros y noches de Vía Láctea desde tu lugar.'],
+  pdc: ['pdc', 'calc', 'Profundidad de campo', 'Zona nítida, hiperfocal y tablas para el equipo activo.'],
+  exposicion: ['expo', 'calc', 'Exposición', 'Equivalencias, filtros ND, luna y estrellas sin trazas.'],
+  campo: ['campo', 'calc', 'Campo de visión', 'Qué abarca cada focal y cuánto ocupa el sujeto en la foto.'],
+  trazas: ['trazas', 'calc', 'Trazas de estrellas', 'Cuánto giran las estrellas, cuántas fotos apilar y dónde está la estrella polar.'],
+  timelapse: ['tl', 'calc', 'Timelapse', 'Intervalo, número de fotos y rampa de exposición del día a la noche.'],
+  planes: ['planes', 'mine', 'Mis planes', 'Tus salidas guardadas, con aviso en el calendario y vista en Google Earth.'],
+  equipo: ['equipo', 'mine', 'Tu equipo', 'Cámaras y objetivos: definen el encuadre, la profundidad de campo y las exposiciones.'],
+  lugares: ['equipo', 'mine', 'Lugares', 'Sitios desde los que planificas. Cielo, Calendario y el Visor RA usan el que elijas.'],
+  sujetos: ['equipo', 'mine', 'Puntos de interés', 'Edificios, torres y cimas para alinear con la luna, el sol o la Vía Láctea, por cercanía a tu lugar.']};
+const SUBS = {luna: [['luna', 'Plan'], ['mapa', 'Mapa'], ['buscar', 'Buscador']], efem: [['efemerides', 'Día'], ['ra', 'Visor RA']], calc: [['pdc', 'Profundidad de campo'], ['exposicion', 'Exposición'], ['campo', 'Campo de visión'], ['timelapse', 'Timelapse'], ['trazas', 'Trazas y polar']], mine: [['planes', 'Planes'], ['equipo', 'Equipo'], ['lugares', 'Lugares'], ['sujetos', 'Puntos de interés']]};
+const GEAR = ['luna', 'pdc', 'exposicion', 'campo', 'timelapse', 'trazas'];
+let cur = 'luna';
+function route() {
+  const h = location.hash.slice(1), v = VIEWS[h] ? h : 'luna'; cur = v;
+  if (v !== 'ra' && RA.cam) raCamOff();
+  const [sec, grp, t, s] = VIEWS[v];
+  for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== 'v-' + sec;
+  for (const a of document.querySelectorAll('.tabs a')) a.classList.toggle('on', a.dataset.g === grp);
+  $('subnav').innerHTML = (SUBS[grp] || []).map(([k, n]) => `<a href="#${k}" class="${k === v ? 'on' : ''}">${n}</a>`).join('');
+  $('ttl').textContent = t; $('sub').textContent = s;
+  $('gear').hidden = !GEAR.includes(v);
+  draw();
+}
+function draw() {
+  try {
+    ({luna: drawLuna, efemerides: drawEfem, calendario: drawCal, pdc: drawPdc, exposicion: drawExpo, campo: drawCampo, timelapse: drawTl, planes: drawPlanes, equipo: drawEquipo, mapa: drawMapa, buscar: drawBuscar, trazas: drawTrazas, lugares: drawEquipo, sujetos: drawEquipo, ra: drawRa})[cur]();
+  } catch (e) { console.error(e); }
+}
+function refresh() { gearUI(); lunaUI(); efemUI(); draw(); }
+function fitW(id, h) { const el = $(id), w = Math.round(el.clientWidth) || 1000; el.setAttribute('viewBox', `0 0 ${w} ${h}`); el.style.height = h + 'px'; return w; }
+let lastW = 0;
+new ResizeObserver(() => { const w = document.querySelector('main').clientWidth; if (w !== lastW) { lastW = w; draw(); } }).observe(document.querySelector('main'));
+function lab() { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }
+addEventListener('hashchange', route);
+addEventListener('claude:export', e => e.detail.setRows('#tb', [...document.querySelectorAll('#tb tr')].map(r => { const c = r.children; return {Altura: c[0].textContent, Hora: c[1].textContent, Luz: c[2].textContent, Distancia: c[3].textContent, 'Luna/sujeto': c[4].textContent, 'Ubicación': c[5].textContent}; })));
+const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Madrid'});
+$('eFecha').value = today; $('hgFecha').value = today; $('poF').value = today; $('poH').value = '23:00';
+try { const fm = A.SearchMoonPhase(180, new Date(), 40); if (fm) $('lFecha').value = fm.date.toLocaleDateString('sv-SE', {timeZone: 'Europe/Brussels'}); } catch (e) {}
+$('ver').textContent = 'v' + VER; expoUI(); calUI(); $('hgIso').innerHTML = opts(ISOS.slice(0, 15), v => v, 1600); gearUI(); lunaUI(); efemUI();
+route();
+}

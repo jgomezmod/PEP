@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEP · Photo Ephemerides Planner</title>
+<meta name="claude:search" content="PEP (Photo Ephemerides Planner), app de planificación fotográfica al estilo PhotoPills con visor de realidad aumentada y panorama del horizonte: alinea la salida o la puesta de la luna con un monumento, consulta horas de sol, luna, hora dorada, hora azul y Vía Láctea, y un calendario de lunas llenas, superlunas, eclipses y lluvias de meteoros. Calcula profundidad de campo, hiperfocal, exposición, filtros ND, regla NPF, campo de visión y timelapse de día a noche. Guarda equipo y planes con aviso en el calendario y exportación a Google Earth. Interfaz oscura de noche azul con pestañas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="icon" href="icon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#23253D">
+<style>
+:root{color-scheme:dark;--bg:#23253D;--panel:#2D304F;--line:#45497A;--ink:#EEF0FA;--mute:#A9ADCF;--acc:#A883F2;--btn:#8952EB;--cyan:#42CFFC;--moon:#f4efe0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+main{max-width:1240px;margin:0 auto;padding:0 16px 32px}
+h1{font:700 clamp(28px,6vw,44px)/1.05 'Space Grotesk',Inter,sans-serif;margin:0}
+h2{font-size:22px;margin:36px 0 10px;font-weight:600}
+a{color:var(--acc)}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+<header class="top">
+<div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v4.3</em></span></div></div>
+<h1 id="ttl">Luna sobre el sujeto</h1>
+<p id="sub">Elige sujeto, día y altura de la luna: te digo a qué hora y desde dónde disparar.</p>
+<nav id="subnav" class="subnav" aria-label="Apartados"></nav>
+</header>
+
+<form id="gear" class="gear" autocomplete="off">
+<label>Cámara<select id="gCam"></select></label>
+<label>Objetivo<select id="gLens"></select></label>
+<label>Focal: <output id="gFv"></output><input id="gF" type="range" min="16" max="50" step="1" value="50"></label>
+<label>Diafragma<select id="gN"></select></label>
+</form>
+
+<!-- PLANIFICADOR -->
+<section id="v-luna" class="view">
+<div id="tgts" class="seg" role="group" aria-label="Qué fotografiar"><button type="button" data-tg="moon">Luna</button><button type="button" data-tg="sun">Sol</button><button type="button" data-tg="ecl">Eclipse</button><button type="button" data-tg="mw">Vía Láctea</button><button type="button" data-tg="met">Meteoros</button></div>
+<div class="hero">
+<div>
+<svg id="visor" viewBox="0 0 600 400" role="img" aria-label="Simulación del encuadre"></svg>
+<div class="cap" id="vcap"></div>
+</div>
+<form id="fLuna" class="panel" autocomplete="off">
+<label>Sujeto<select id="lSuj"></select></label>
+<div class="row rs">
+<label>Fecha<input id="lFecha" type="date" value="2026-12-24"></label>
+<label>Momento<select id="lModo"><option value="rise">Salida</option><option value="set">Puesta</option></select></label>
+</div>
+<label class="rs">Altura sobre el horizonte: <output id="lAltv"></output><input id="lAlt" type="range" min="0.5" max="8" step="0.1" value="1.5"></label>
+<label class="ec" hidden>Eclipse<select id="lEcl"></select></label>
+<label class="ec" hidden>Fase<select id="lFase"></select></label>
+<label class="mt" hidden>Lluvia de meteoros<select id="lMet"></select></label>
+<label class="mw" hidden>Noche del<input id="lFechaMw" type="date"></label>
+<label class="tm" hidden>Hora: <output id="lHorav"></output><input id="lHora" type="range" min="0" max="1435" step="5" value="600"></label>
+<div class="row">
+<label class="dk">Encaje<select id="lEnc"><option value="apoyada">Apoyado en la punta</option><option value="centro">Punta en el centro</option></select></label>
+<label>Desnivel (m)<input id="lDesn" type="number" step="1" value="0" title="Cuántos metros más baja está tu posición que la base del sujeto"></label>
+</div>
+<p class="cap">Desnivel: cuántos metros está tu punto por debajo de la base del sujeto (negativo si estás más alto). <button type="button" class="sm" id="lAuto" hidden>Calcular con el terreno</button><a id="lElev" href="https://open-meteo.com" target="_blank" rel="noopener">Consultar altitudes</a></p>
+</form>
+</div>
+<div class="figs">
+<div class="k"><b id="rHora">–</b><span>Hora local</span></div>
+<div><b id="rAz">–</b><span id="rAzL">Azimut</span></div>
+<div class="k"><b id="rDist">–</b><span id="rDistL">Distancia al sujeto</span></div>
+<div><b id="rRatio">–</b><span id="rRatioL">Respecto al sujeto</span></div>
+<div><b id="rLuz">–</b><span id="rSol">Luz</span></div>
+</div>
+<div class="where">
+<span>Dispara desde <b id="rPos">–</b></span>
+<a class="btn" id="rMap" href="https://www.google.com/maps" target="_blank" rel="noopener">Abrir en Google Maps</a>
+<button type="button" class="btn alt" id="copy">Copiar coordenadas</button>
+</div>
+<div class="where">
+<button type="button" class="btn" id="lSave">Guardar plan</button>
+<button type="button" class="btn alt" id="lMap">Ver en el mapa</button>
+<button type="button" class="btn alt" id="lKml">Google Earth (.kml)</button>
+<a class="btn alt" id="lGcal" href="https://calendar.google.com" target="_blank" rel="noopener">Google Calendar</a>
+<span id="msg" class="cap"></span>
+</div>
+<p class="cap" id="rNota"></p>
+<h2 id="tbT">Todas las opciones de ese día</h2>
+<p class="cap">Toca una fila para verla en el visor. Con la luna o el sol bajos te alejas más y se ven más grandes respecto al sujeto, pero más obstáculos pueden taparlos.</p>
+<table class="stack"><thead id="tbh"></thead><tbody id="tb"></tbody></table>
+<div class="two">
+<svg id="plano" viewBox="0 0 400 400" role="img" aria-label="Plano con el norte arriba"></svg>
+<div class="tips">
+<div><b>Comprueba la línea de visión</b><p>El cálculo supone terreno llano y sin obstáculos. Revisa el punto en Google Earth o con la realidad aumentada de PhotoPills: por debajo de 2° cualquier edificio o arboleda la tapa.</p></div>
+<div><b>Llega 30 minutos antes</b><p>La luna y el sol recorren su diámetro en unos 2–3 minutos. Si llegas tarde, desplázate lo que indica la nota de margen.</p></div>
+<div><b>Dos exposiciones</b><p>En hora azul la luna está varios pasos más brillante que el paisaje: una toma para cada uno y fusiona. La pestaña Exposición te da el punto de partida.</p></div>
+</div>
+</div>
+</section>
+
+<!-- SOL Y LUNA -->
+<section id="v-efem" class="view" hidden>
+<form id="fEf" class="panel inline" autocomplete="off">
+<label>Lugar<select id="eLug"></select></label>
+<label>Fecha<input id="eFecha" type="date" value="2026-12-24"></label>
+<label class="cust">Latitud<input id="eLat" type="number" step="0.0001" value="50.928"></label>
+<label class="cust">Longitud<input id="eLon" type="number" step="0.0001" value="4.428"></label>
+</form>
+<svg id="tline" viewBox="0 0 1000 150" role="img" aria-label="Línea de tiempo del día"></svg>
+<div class="cap">Bandas de luz a lo largo del día (hora local) y en qué tramos está la luna sobre el horizonte. Criterio de PhotoPills: hora azul con el sol entre −6° y −4°, hora dorada entre −4° y 6°.</div>
+<div class="two">
+<div class="ev"><h3>Sol</h3><dl id="evSol"></dl></div>
+<div class="ev"><h3>Luna</h3><dl id="evLuna"></dl></div>
+</div>
+<h2>Próximas fases</h2>
+<table class="stack"><thead><tr><th>Fase</th><th>Fecha y hora</th><th>Distancia</th><th></th></tr></thead><tbody id="fases"></tbody></table>
+<h2>Vía Láctea</h2>
+<p id="vlTxt" class="big"></p>
+<svg id="vl" viewBox="0 0 1000 220" role="img" aria-label="Altura del núcleo galáctico durante la noche"></svg>
+<div class="cap">Altura del núcleo galáctico (línea) durante la noche. En naranja, los tramos útiles: sol por debajo de −18°, núcleo por encima de 10° y sin luna que moleste (bajo el horizonte o iluminada menos del 25 %).</div>
+</section>
+
+<!-- BUSCADOR -->
+<section id="v-buscar" class="view" hidden>
+<form id="fBus" class="panel" autocomplete="off">
+<div class="row"><label>Qué buscar<select id="bTg"><option value="moon">Luna</option><option value="sun">Sol</option></select></label><label>Sujeto<select id="bSuj"></select></label></div>
+<label>Desde dónde<select id="bModo"><option value="libre">Desde donde haga falta: dime el punto de disparo</option><option value="fijo">Desde un punto fijo: mi posición del Mapa</option></select></label>
+<div class="row"><label>Desde<input id="bIni" type="date"></label><label>Hasta<input id="bFin" type="date"></label></div>
+<div class="row libre"><label>Altura sobre el horizonte<select id="bAlt"><option value="1">1°</option><option value="1.5" selected>1,5°</option><option value="2">2°</option><option value="3">3°</option><option value="5">5°</option></select></label><label>Momento<select id="bMom"><option value="both">Salida y puesta</option><option value="rise">Solo salida</option><option value="set">Solo puesta</option></select></label></div>
+<div class="row"><label>Luz<select id="bLuz"><option value="">Cualquiera</option><option value="tw" selected>Hora dorada o azul</option><option value="night">De noche</option></select></label><label class="moononly">Luna iluminada<select id="bIl"><option value="0">Cualquier fase</option><option value="50">Al menos 50 %</option><option value="80" selected>Al menos 80 %</option><option value="95">Casi llena (95 %)</option></select></label></div>
+<label class="libre">Distancia máxima al sujeto<select id="bDist"><option value="3">3 km</option><option value="6">6 km</option><option value="10" selected>10 km</option><option value="25">25 km</option></select></label>
+<p class="cap fijo" hidden>Usa tu posición de la pestaña Mapa y busca los momentos en que la luna o el sol pasan justo por la punta del sujeto (con 0,6° de margen).</p>
+<button type="submit" class="btn">Buscar</button>
+</form>
+<p class="cap" id="bMsg">Usa el encaje y el desnivel de la pestaña Plan.</p>
+<div id="bRes"></div>
+</section>
+
+<!-- MAPA -->
+<section id="v-mapa" class="view" hidden>
+<form id="fMap" class="panel inline" autocomplete="off">
+<label>Fecha<input id="mFecha" type="date"></label>
+<label class="wide">Hora: <output id="mTv"></output><input id="mT" type="range" min="0" max="1439" step="1" value="720"></label>
+</form>
+<div class="where"><button type="button" class="btn" id="mPlay">Reproducir</button><button type="button" class="btn alt" id="mNow">Ahora</button><button type="button" class="btn alt" id="mPlan">Usar el plan</button><button type="button" class="btn alt" id="mPlace">Ir a mi lugar</button></div>
+<div id="map"></div>
+<p class="cap" id="mNote"></p>
+<div class="where"><button type="button" class="btn alt" id="mLos">Línea de visión y desnivel</button><button type="button" class="btn alt" id="mDesn" hidden>Usar este desnivel en el plan</button></div>
+<p class="cap" id="mGeo"></p>
+<svg id="mProf" viewBox="0 0 600 160" role="img" aria-label="Perfil del terreno"></svg>
+<div class="legend"><span><i style="background:#ffd27a"></i>Salida del sol</span><span><i style="background:#ff9f43"></i>Puesta del sol</span><span><i style="background:#9fd8ff"></i>Salida de la luna</span><span><i style="background:#6f8fbf"></i>Puesta de la luna</span><span><i class="thick" style="background:#ffd27a"></i>Sol a esa hora</span><span><i class="thick" style="background:#f4efe0"></i>Luna a esa hora</span><span><i class="dash" style="background:#b48cff"></i>Núcleo de la Vía Láctea</span><span><i class="dash" style="background:#42CFFC"></i>Hacia el sujeto</span></div>
+<div class="figs">
+<div class="k"><b id="mSun">–</b><span>Sol: azimut · altura</span></div>
+<div><b id="mMoon">–</b><span>Luna: azimut · altura · iluminada</span></div>
+<div><b id="mCore">–</b><span>Núcleo de la Vía Láctea</span></div>
+<div class="k"><b id="mSub">–</b><span id="mSubL">Sujeto</span></div>
+<div><b id="mShadow">–</b><span>Sombra de un objeto de 1 m</span></div>
+</div>
+</section>
+
+<!-- VISOR RA -->
+<section id="v-ra" class="view" hidden>
+<form id="fRa0" class="panel inline" autocomplete="off">
+<label>Lugar<select id="raLug"></select></label>
+<label>Fecha<input id="raFecha" type="date"></label>
+</form>
+<div class="rawrap"><video id="raVid" playsinline muted hidden></video><canvas id="raCv"></canvas></div>
+<form id="fRa" class="panel inline" autocomplete="off">
+<label>Hora: <output id="raTv"></output><input id="raT" type="range" min="0" max="1435" step="5" value="1080"></label>
+<label id="raZl">Zoom: <output id="raZv"></output><input id="raZ" type="range" min="40" max="360" step="5" value="160"></label>
+<label class="camonly" hidden>Campo de visión del móvil: <output id="raFv"></output><input id="raF" type="range" min="35" max="90" step="1" value="62"></label>
+<label class="camonly" hidden>Corrección de brújula: <output id="raOv"></output><input id="raO" type="range" min="-30" max="30" step="1" value="0"></label>
+</form>
+<div class="where"><button type="button" class="btn alt" data-ctr="moon">Mirar a la luna</button><button type="button" class="btn alt" data-ctr="sun">Mirar al sol</button><button type="button" class="btn alt" data-ctr="mw">Vía Láctea</button><button type="button" class="btn" id="raCam">Usar cámara y brújula</button></div>
+<p class="cap" id="raMsg">Arrastra el panorama para girar. Las trayectorias marcan cada hora; el punto grande es la posición a la hora elegida. Tus sujetos aparecen como marcas verticales con su altura aparente.</p>
+</section>
+
+<!-- CALENDARIO -->
+<section id="v-cal" class="view" hidden>
+<form id="fCal" class="panel inline" autocomplete="off">
+<label>Lugar<select id="cLug"></select></label>
+<label>Periodo<select id="cRange"></select></label>
+</form>
+<div id="cChips" class="chips"></div>
+<p class="cap" id="calCap"></p>
+<div id="calList"></div>
+</section>
+
+<!-- PROFUNDIDAD DE CAMPO -->
+<section id="v-pdc" class="view" hidden>
+<form id="fPdc" class="panel inline" autocomplete="off">
+<label>Distancia de enfoque: <output id="pSv"></output><input id="pS" type="range" min="0" max="1000" step="1" value="500"></label>
+<label>O escríbela (m)<input id="pSn" type="number" step="0.01" min="0.1" value="3"></label>
+</form>
+<div class="figs">
+<div class="k"><b id="pNear">–</b><span>Límite cercano</span></div>
+<div class="k"><b id="pFar">–</b><span>Límite lejano</span></div>
+<div><b id="pTot">–</b><span>Profundidad total</span></div>
+<div><b id="pH">–</b><span>Hiperfocal</span></div>
+<div><b id="pH2">–</b><span>Nítido desde (enfocando a la hiperfocal)</span></div>
+</div>
+<svg id="pBar" viewBox="0 0 1000 120" role="img" aria-label="Zona nítida"></svg>
+<p class="cap" id="pCap"></p>
+<h2>Profundidad de campo por diafragma</h2>
+<table class="stack"><thead><tr><th>Diafragma</th><th>Cercano</th><th>Lejano</th><th>Total</th><th>Hiperfocal</th></tr></thead><tbody id="pTab"></tbody></table>
+<h2>Tabla de hiperfocales del objetivo</h2>
+<div class="scroll"><table id="hTab"></table></div>
+<p class="cap">Enfoca a la distancia de la tabla y todo estará nítido desde la mitad de esa distancia hasta el infinito.</p>
+</section>
+
+<!-- EXPOSICIÓN -->
+<section id="v-expo" class="view" hidden>
+<div class="two">
+<form id="fEq" class="panel" autocomplete="off">
+<h3>Equivalencias</h3>
+<p class="cap">Mide una exposición correcta y cambia dos valores: te calculo el tercero.</p>
+<div class="row3"><label>Diafragma<select id="x1N"></select></label><label>Velocidad<select id="x1T"></select></label><label>ISO<select id="x1I"></select></label></div>
+<label>Quiero calcular<select id="xCalc"><option value="t">La velocidad</option><option value="N">El diafragma</option><option value="I">El ISO</option></select></label>
+<div class="row3"><label id="lx2N">Nuevo diafragma<select id="x2N"></select></label><label id="lx2T">Nueva velocidad<select id="x2T"></select></label><label id="lx2I">Nuevo ISO<select id="x2I"></select></label></div>
+<div class="res"><b id="xRes">–</b><span id="xEv"></span></div>
+</form>
+<form id="fNd" class="panel" autocomplete="off">
+<h3>Filtro ND</h3>
+<div class="row"><label>Velocidad sin filtro<select id="ndT"></select></label><label>Filtro<select id="ndS"></select></label></div>
+<div class="res"><b id="ndRes">–</b><span id="ndCap"></span></div>
+<div id="ndList" class="chips"></div>
+</form>
+<form id="fLu" class="panel" autocomplete="off">
+<h3>Luna (regla Looney 11)</h3>
+<div class="row"><label>Fase<select id="luF"><option value="0">Llena</option><option value="1">Gibosa</option><option value="2">Cuarto</option><option value="3">Creciente o menguante fina</option></select></label>
+<label>Altura<select id="luA"><option value="0">Alta en el cielo</option><option value="1">Baja (menos de 10°)</option><option value="2">Saliendo o poniéndose</option></select></label></div>
+<label>ISO<select id="luI"></select></label>
+<div class="res"><b id="luRes">–</b><span id="luCap"></span></div>
+</form>
+<form id="fSt" class="panel" autocomplete="off">
+<h3>Estrellas sin trazas</h3>
+<p class="cap">Exposición máxima con la focal y el diafragma del equipo activo.</p>
+<div class="res"><b id="stNpf">–</b><span>Regla NPF (precisa para sensores actuales)</span></div>
+<div class="res"><b id="st500">–</b><span>Regla del 500 (aproximada, deja trazas en recortes)</span></div>
+<p class="cap" id="stCap"></p>
+</form>
+</div>
+</section>
+
+<!-- CAMPO DE VISIÓN -->
+<section id="v-campo" class="view" hidden>
+<svg id="cPic" viewBox="0 0 600 400" role="img" aria-label="Comparación de encuadres"></svg>
+<div class="cap">Encuadre de cada objetivo de tu equipo comparado con el más angular. El activo, en naranja.</div>
+<div class="figs">
+<div class="k"><b id="cH">–</b><span>Horizontal</span></div>
+<div><b id="cV">–</b><span>Vertical</span></div>
+<div><b id="cD">–</b><span>Diagonal</span></div>
+<div><b id="cEq">–</b><span>Equivalente en 35 mm</span></div>
+</div>
+<form id="fCa" class="panel inline" autocomplete="off">
+<label>Distancia al sujeto (m)<input id="cDist" type="number" step="0.1" min="0.1" value="10"></label>
+<label>Altura del sujeto (m)<input id="cSz" type="number" step="0.1" min="0.01" value="1.7"></label>
+</form>
+<div class="figs">
+<div class="k"><b id="cFr">–</b><span>Encuadre a esa distancia (ancho × alto)</span></div>
+<div><b id="cPct">–</b><span>El sujeto ocupa de la altura</span></div>
+<div><b id="cMoon">–</b><span>Diámetro de la luna en la foto</span></div>
+</div>
+</section>
+
+<!-- TIMELAPSE -->
+<section id="v-tl" class="view" hidden>
+<div class="two">
+<form id="fTl" class="panel" autocomplete="off">
+<h3>Intervalo y número de fotos</h3>
+<div class="row"><label>Duración del evento (min)<input id="tlDur" type="number" min="1" step="1" value="60"></label><label>Duración del vídeo (s)<input id="tlClip" type="number" min="1" step="1" value="10"></label></div>
+<div class="row"><label>Fotogramas por segundo<select id="tlFps"><option>24</option><option selected>25</option><option>30</option></select></label><label>Formato<select id="tlFmt"><option value="25">RAW (SRW), unos 25 MB</option><option value="8">JPEG, unos 8 MB</option><option value="33">RAW + JPEG, unos 33 MB</option></select></label></div>
+<label>Velocidad de obturación prevista (s)<input id="tlShut" type="number" min="0" step="any" value="1"></label>
+<div class="res"><b id="tlInt">–</b><span>Intervalo entre fotos</span></div>
+<div class="res"><b id="tlN">–</b><span id="tlNc">Fotos</span></div>
+<p class="cap" id="tlCap"></p>
+</form>
+<form id="fHg" class="panel" autocomplete="off">
+<h3>Del día a la noche (holy grail)</h3>
+<p class="cap">Plan de rampa de exposición con el diafragma fijo del equipo activo: velocidad primero y luego ISO.</p>
+<div class="row"><label>Lugar<select id="hgLug"></select></label><label>Fecha<input id="hgFecha" type="date"></label></div>
+<div class="row"><label>Momento<select id="hgModo"><option value="set">Atardecer hacia la noche</option><option value="rise">Noche hacia el amanecer</option></select></label><label>Cielo de noche<select id="hgFloor"><option value="-3">Campo oscuro</option><option value="-1">Con luna</option><option value="1">Ciudad</option></select></label></div>
+<div class="row"><label>Intervalo (s)<input id="hgInt" type="number" min="2" step="1" value="10"></label><label>ISO máximo<select id="hgIso"></select></label></div>
+</form>
+</div>
+<p class="cap" id="hgCap"></p>
+<table class="stack"><thead><tr><th>Hora</th><th>Sol</th><th>Luz (EV a ISO 100)</th><th>Velocidad</th><th>ISO</th><th>Cambio</th></tr></thead><tbody id="hgTab"></tbody></table>
+</section>
+
+<!-- TRAZAS -->
+<section id="v-trazas" class="view" hidden>
+<div class="two">
+<form id="fTr" class="panel" autocomplete="off">
+<h3>Trazas de estrellas</h3>
+<label>Duración total (min)<input id="trDur" type="number" min="1" step="1" value="60"></label>
+<div class="row"><label>Exposición de cada foto (s)<input id="trExp" type="number" min="1" step="1" value="30"></label><label>Pausa entre fotos (s)<input id="trGap" type="number" min="0" step="1" value="1"></label></div>
+<label>Hacia dónde apuntas<select id="trDir"><option value="75">Cerca de la estrella polar</option><option value="45">Media altura en el cielo</option><option value="0" selected>Ecuador celeste (este, sur u oeste)</option></select></label>
+<div class="res"><b id="trArc">–</b><span>Giro del cielo</span></div>
+<div class="res"><b id="trPx">–</b><span>Longitud de la traza con el equipo activo</span></div>
+<div class="res"><b id="trN">–</b><span id="trNc">Fotos para apilar</span></div>
+<p class="cap" id="trCap"></p>
+</form>
+<form id="fPol" class="panel" autocomplete="off">
+<h3>Estrella polar</h3>
+<label>Lugar<select id="poLug"></select></label>
+<div class="row"><label>Fecha<input id="poF" type="date"></label><label>Hora<input id="poH" type="time"></label></div>
+<button type="button" class="btn alt" id="poNow">Ahora</button>
+<svg id="poDial" viewBox="0 0 240 240" role="img" aria-label="Posición de la polar alrededor del polo"></svg>
+<div class="res"><b id="poAlt">–</b><span>Altura y azimut de la polar</span></div>
+<p class="cap" id="poCap"></p>
+</form>
+</div>
+</section>
+
+<!-- PLANES -->
+<section id="v-planes" class="view" hidden>
+<p class="cap">Guarda planes desde Luna o desde el Calendario. Cada uno se puede pasar a tu calendario con avisos y abrir en Google Earth.</p>
+<div id="plList"></div>
+<p class="cap" id="plMsg"></p>
+</section>
+
+<!-- EQUIPO -->
+<section id="v-equipo" class="view" hidden>
+<p class="cap" id="sync">Guardado en este navegador.</p>
+<div id="eqLists"></div>
+<form id="fEd" class="panel" autocomplete="off" hidden>
+<h3 id="edT"></h3>
+<div id="edF" class="grid2"></div>
+<div class="where"><button type="submit" class="btn">Guardar</button><button type="button" class="btn alt" id="edC">Cancelar</button></div>
+</form>
+</section>
+</main>
+
+<nav class="tabs" aria-label="Secciones">
+<a href="#luna" data-g="luna" aria-label="Planificador" title="Planificador"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="7" r="3.6"/><path d="M5 21V12l2.5-3 2.5 3v9M3 21h18M7.5 6V9"/></svg></a>
+<a href="#efemerides" data-g="efem" aria-label="Cielo" title="Cielo"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M4.5 8.5l2 2M19.5 8.5l-2 2M5 21h14"/></svg></a>
+<a href="#calendario" data-g="cal" aria-label="Calendario" title="Calendario"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="15.5" cy="15.5" r="2"/></svg></a>
+<a href="#pdc" data-g="calc" aria-label="Cálculos" title="Cálculos"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3l2.8 6.6M21 12l-7.2 .5M16.5 19.8l-4.3-5.6M5.2 18l4.6-5.4M3.4 9.4l6.9 1.4M7.8 4l3 6.4"/></svg></a>
+<a href="#planes" data-g="mine" aria-label="Mis planes y equipo" title="Mis planes y equipo"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></a>
+</nav>
+
+<script src="astronomy.browser.min.js"></script>
+<script src="leaflet.js"></script>
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
