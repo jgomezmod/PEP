@@ -408,8 +408,9 @@ function drawLuna() {
   lastLuna = res && !res.bad ? {s, res, t, tz, title} : null;
   for (const id of ['lSave', 'lKml']) $(id).disabled = !lastLuna;
   if (lastLuna) { $('lGcal').href = gcal(curPlan()); $('lSv').href = svUrl(res.la, res.lo, res.az, res.alt); }
+  setTimeout(autoTerr, 0);
   if (V3D.data && (!lastLuna || V3D.data.key !== lastLuna.res.d.getTime())) { V3D.data = null; }
-  $('lAuto').hidden = !ONLINE || !s; $('lElev').hidden = ONLINE || !lastLuna || !s;
+  $('lAuto').hidden = !ONLINE || !s || $('lAutoT').checked; $('lAutoL').hidden = !ONLINE; $('lElev').hidden = ONLINE || !lastLuna || !s;
   if (lastLuna && s) $('lElev').href = elevUrl([[s.lat, s.lon], [res.la, res.lo]]);
   $('rAzL').textContent = 'Azimut de ' + art;
   $('rDistL').textContent = s ? 'Distancia al sujeto' : 'Altura sobre el horizonte';
@@ -980,7 +981,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.5';
+const VER = '4.6';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1243,6 +1244,7 @@ function mapDraw() {
   set('mMoon', moon.alt > -1 ? `${Math.round(moon.az)}° · ${nf(moon.alt)}° · ${Math.round(il * 100)} %` : `Bajo el horizonte · ${Math.round(il * 100)} %`);
   set('mCore', g.altitude > 0 ? `${Math.round(g.azimuth)}° · ${nf(g.altitude)}°` + (sun.alt < -18 ? '' : ' (cielo claro)') : 'Bajo el horizonte');
   set('mShadow', sun.alt > 0.5 ? fmtD(1 / Math.tan(rad(sun.alt))) : '–');
+  mapAlt(ll, s);
   if (s) {
     const km = hav(ll.lat, ll.lng, s.lat, s.lon), bz = bearing(ll.lat, ll.lng, s.lat, s.lon);
     const H = s.h + (+$('lDesn').value || 0), ang = deg(Math.atan(H / (km * 1000))) - deg(km * 1000 * 0.87 / (2 * 6371000));
@@ -1596,11 +1598,28 @@ $('bRes').addEventListener('click', async e => {
 function planSubj(id) { prefs.subj = id; savePrefs(); lunaUI(); location.hash = 'luna'; }
 async function setMapSubj(ll) {
   const old = items('subj').find(x => x.id === 'u-mapsubj');
-  const d = {kind: 'subj', name: ($('mSn').value || '').trim() || (old && old.name) || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: +$('mSh').value || (old && old.h) || 30, shape: (old && old.shape) || 'generico'};
+  const d = {kind: 'subj', name: ($('mSn').value || '').trim() || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: +$('mSh').value || (old && old.h) || 30, shape: 'generico'};
   prefs.subj = 'u-mapsubj'; savePrefs();
   await put('u-mapsubj', d);
-  $('mNote').textContent = `Sujeto colocado (${d.h} m de altura). Arrástralo para afinar, cambia la altura arriba y vuelve a Plan para calcular.`;
+  $('mNote').textContent = ONLINE ? 'Sujeto colocado. Buscando su altura en OpenStreetMap y la del terreno…' : `Sujeto colocado (${d.h} m de altura). Arrástralo para afinar y ajusta la altura arriba. La altura automática funciona en la app instalada.`;
   mapModeUI();
+  if (!ONLINE) return;
+  const info = []; let named = '';
+  try {
+    const q = `[out:json][timeout:20];(way["building"](around:8,${d.lat},${d.lon});way["man_made"](around:8,${d.lat},${d.lon});node["man_made"~"tower|mast|chimney|obelisk|lighthouse"](around:20,${d.lat},${d.lon});node["natural"="peak"](around:80,${d.lat},${d.lon}););out tags geom 8;`;
+    const r = await fetchT('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, 25000);
+    const els = (await r.json()).elements || [], [P] = enu(d.lat, d.lon);
+    const hit = els.find(e => e.type === 'way' && e.geometry && pip(0, 0, e.geometry.map(g => P(g.lat, g.lon)))) || els.find(e => e.type === 'node');
+    if (hit) {
+      const t = hit.tags || {};
+      if (t.natural === 'peak') { d.h = 2; d.shape = 'pico'; if (t.ele) d.elev = Math.round(parseFloat(t.ele)); info.push('cima' + (t.ele ? ` a ${Math.round(parseFloat(t.ele))} m` : '')); }
+      else { const o = osmH(t); d.h = Math.round(o.h); d.shape = /church|cathedral|chapel/.test(t.building || '') || t.man_made === 'tower' ? 'torre' : 'generico'; info.push(`${d.h} m de altura según OpenStreetMap${o.est ? ' (estimada)' : ''}`); }
+      if (t.name && !($('mSn').value || '').trim()) { d.name = t.name; named = t.name; }
+    } else info.push('no figura en OpenStreetMap: ajusta la altura a mano');
+  } catch (e) { info.push('OpenStreetMap no responde ahora'); }
+  try { if (d.elev == null) { d.elev = Math.round((await elevs([[d.lat, d.lon]]))[0]); } info.push(`base a ${d.elev} m sobre el mar`); } catch (e) {}
+  await put('u-mapsubj', d); if (named) $('mSn').value = named; $('mSh').value = d.h;
+  $('mNote').textContent = `Sujeto${named ? ' «' + named + '»' : ''}: ${info.join(' · ')}. Arrástralo para afinar o cambia la altura arriba.`;
 }
 function mapModeUI() {
   for (const b of $('mMode').children) b.classList.toggle('on', b.dataset.mm === (MP.mode || 'me'));
@@ -1621,6 +1640,37 @@ $('mKeep').addEventListener('click', async () => {
   $('mNote').textContent = `«${nm}» guardado en Puntos de interés y elegido como sujeto.`;
 });
 $('mToPlan').addEventListener('click', () => { if (subj()) location.hash = 'luna'; else $('mNote').textContent = 'Elige o coloca un sujeto primero.'; });
+
+/* ================= v4.6: altitudes automáticas ================= */
+const AUTO = {cache: {}, busy: false, n: 0, sk: ''};
+function autoTerr() {
+  if (!ONLINE || !$('lAutoT').checked || !lastLuna || !lastLuna.s) { if (!ONLINE) $('lTerr').textContent = ''; return; }
+  const s = lastLuna.s, r = lastLuna.res, sk = [s.id, s.lat, s.lon, s.elev, lastLuna.t, $('lFecha').value, $('lModo').value].join('|');
+  if (sk !== AUTO.sk) { AUTO.sk = sk; AUTO.n = 0; }
+  const key = s.id + '|' + s.lat + ',' + s.lon + '|' + s.elev + '|' + r.la.toFixed(3) + ',' + r.lo.toFixed(3), c = AUTO.cache[key];
+  if (c) {
+    $('lTerr').textContent = `Desnivel automático: tu punto a ${Math.round(c.ep)} m, base del sujeto a ${Math.round(c.base)} m sobre el mar.`;
+    if (+$('lDesn').value !== c.d && AUTO.n < 4) { AUTO.n++; $('lDesn').value = c.d; drawLuna(); }
+    return;
+  }
+  if (AUTO.busy) return; AUTO.busy = true; $('lTerr').textContent = 'Calculando el desnivel con el terreno…';
+  elevs([[s.lat, s.lon], [r.la, r.lo]]).then(([es, ep]) => {
+    const base = s.elev != null && s.elev !== '' ? +s.elev : es; AUTO.cache[key] = {d: Math.round(base - ep), ep, base}; AUTO.busy = false; autoTerr();
+  }).catch(() => { AUTO.busy = false; $('lTerr').textContent = 'No se pudo consultar el terreno ahora; el desnivel queda como está.'; });
+}
+$('lDesn').addEventListener('input', () => { $('lAutoT').checked = false; $('lTerr').textContent = 'Desnivel manual.'; });
+$('lAutoT').addEventListener('change', () => { AUTO.n = 0; drawLuna(); });
+const ALT = {cache: {}, t: null};
+function mapAlt(ll, s) {
+  if (!ONLINE) { $('mAlt').textContent = 'En la app instalada'; return; }
+  const k = ll.lat.toFixed(4) + ',' + ll.lng.toFixed(4) + '|' + (s ? s.lat + ',' + s.lon : ''), c = ALT.cache[k];
+  const show = v => { $('mAlt').textContent = `Tú ${Math.round(v[0])} m` + (s ? ` · sujeto ${Math.round(s.elev != null && s.elev !== '' ? +s.elev : v[1])} m` : ''); };
+  if (c) { show(c); return; }
+  clearTimeout(ALT.t); ALT.t = setTimeout(() => {
+    const pts = [[ll.lat, ll.lng]]; if (s) pts.push([s.lat, s.lon]);
+    elevs(pts).then(v => { ALT.cache[k] = v; show(v); }).catch(() => {});
+  }, 600);
+}
 
 /* ================= navegación ================= */
 const VIEWS = {
