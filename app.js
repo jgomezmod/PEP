@@ -726,7 +726,7 @@ function drawEquipo() {
   const ov = `<div class="eq ov"><h3>Buscar puntos de interés</h3>` + (ONLINE
     ? `<p class="cap">Busca en OpenStreetMap los lugares más destacados: catedrales, iglesias, castillos, torres, faros y cimas (15 km; cimas hasta 30 km). Si OpenStreetMap no tiene la altura, la busco en Wikipedia; si tampoco está, la estimo (≈) y puedes corregirla después.</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p>`
       + (ovRes.length ? `<div class="seg" id="ovF">${[['all', 'Todo'], ['edif', 'Edificios'], ['torre', 'Torres'], ['cima', 'Cimas']].map(([v, l]) => `<button type="button" data-ovf="${v}" class="${(prefs.ovF || 'all') === v ? 'on' : ''}">${l} · ${v === 'all' ? ovRes.length : ovRes.filter(o => o.cat === v).length}</button>`).join('')}</div>` : '')
-      + `<ul>${ovRes.map((o, i) => [o, i]).filter(([o]) => !prefs.ovF || prefs.ovF === 'all' || o.cat === prefs.ovF).map(([o, i]) => `<li><span>${esc(o.name)}<small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : (o.est ? '≈' : '') + Math.round(o.h) + ' m de alto' + (o.src ? ` (${o.src}${o.how === 'texto' ? ', del texto' : ''})` : '')} · a ${nf(o.km)} km</small></span><div><button type="button" class="tb sm" data-ovp="${i}" data-ic="plan" data-l="Plan"></button><button type="button" class="tb sm" data-ovm="${i}" data-ic="map" data-l="Mapa"></button><button type="button" class="tb sm" data-ov="${i}" data-ic="save" data-l="Guardar"></button>${o.url ? `<a class="tb sm" href="${esc(o.url)}" target="_blank" rel="noopener" data-ic="link" data-l="Wikipedia"></a>` : ''}</div></li>`).join('')}</ul>`
+      + `<ul>${ovRes.map((o, i) => [o, i]).filter(([o]) => !prefs.ovF || prefs.ovF === 'all' || o.cat === prefs.ovF).map(([o, i]) => `<li><span>${esc(o.name)}<small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : `<button type="button" class="hbtn" data-ovh="${i}" aria-label="Corregir la altura">${(o.est ? '≈' : '') + Math.round(o.h)} m de alto${o.src ? ` (${o.src === 'tú' ? 'puesta por ti' : o.src}${o.how === 'texto' ? ', del texto' : ''})` : ''} ✎</button>`} · a ${nf(o.km)} km</small></span><div><button type="button" class="tb sm" data-ovp="${i}" data-ic="plan" data-l="Plan"></button><button type="button" class="tb sm" data-ovm="${i}" data-ic="map" data-l="Mapa"></button><button type="button" class="tb sm" data-ov="${i}" data-ic="save" data-l="Guardar"></button>${o.url ? `<a class="tb sm" href="${esc(o.url)}" target="_blank" rel="noopener" data-ic="link" data-l="Wikipedia"></a>` : ''}${o.cat !== 'cima' ? `<a class="tb sm" href="https://www.google.com/search?q=${encodeURIComponent('qué altura tiene ' + o.name + (o.city ? ' ' + o.city : ''))}" target="_blank" rel="noopener" data-ic="search" data-l="Google"></a>` : ''}</div></li>`).join('')}</ul>`
     : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
   const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
   $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div>${k === 'subj' ? `<button type="button" class="tb sm" data-pl="${esc(it.id)}" data-ic="plan" data-l="Planificar"></button><button type="button" class="tb sm" data-mp="${esc(it.id)}" data-ic="map" data-l="Mapa"></button>` : k === 'place' ? `<button type="button" class="tb sm" data-up="${esc(it.id)}" data-ic="${it.id === prefs.place ? 'check' : 'home'}" data-l="${it.id === prefs.place ? 'En uso' : 'Usar'}"></button>` : ''}<button type="button" class="tb sm" data-ed="${esc(it.id)}" data-k="${k}" data-ic="edit" aria-label="Editar"></button><button type="button" class="tb sm" data-del="${esc(it.id)}" data-k="${k}" data-ic="trash" aria-label="Borrar"></button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
@@ -750,6 +750,7 @@ $('eqLists').addEventListener('click', e => {
   else if (b.dataset.ed) openEd(b.dataset.k, items(b.dataset.k).find(x => x.id === b.dataset.ed));
   else if (b.id === 'ovGo') { prefs.ovFrom = $('ovFrom').value; savePrefs(); overpass(); }
   else if (b.dataset.ovf) { prefs.ovF = b.dataset.ovf; savePrefs(); drawEquipo(); }
+  else if (b.dataset.ovh) { const o = ovRes[+b.dataset.ovh]; if (!o) return; const v = prompt(`Altura real de «${o.name}» en metros (por ejemplo, la que te dé Google):`, Math.round(o.h)); const n = num(v); if (isFinite(n) && n > 0 && n < 1000) { o.h = n; o.est = false; o.src = 'tú'; o.how = null; drawEquipo(); } }
   else if (b.dataset.ovm) { addOv(+b.dataset.ovm).then(id => { if (!id) return; prefs.subj = id; savePrefs(); lunaUI(); location.hash = 'mapa'; setTimeout(() => { const q = items('subj').find(x => x.id === id); if (q && MP.map) { MP.map.setView([q.lat, q.lon], 15); mapDraw(); } }, 150); }); }
   else if (b.dataset.ov) addOv(+b.dataset.ov);
   else if (b.dataset.ovp) { addOv(+b.dataset.ovp).then(id => { if (id) planSubj(id); }); }
@@ -1028,7 +1029,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '5.4';
+const VER = '5.5';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1229,6 +1230,8 @@ async function overpass() {
     + `nwr["building"]["building:levels"](if:number(t["building:levels"])>=14);`
     + `)->.a;node["natural"="peak"]["name"]["ele"](${bb(R * 2)})->.b;.a out center 300;.b out 80;`;
   try {
+    if (/tu posición|el punto del mapa/.test(p.name)) { try { const g = await (await fetchT(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=es&lat=${p.lat}&lon=${p.lon}`, {}, 6000)).json(), a = g.address || {}; p.city = a.city || a.town || a.village || a.municipality || a.county || ''; } catch (e) {} }
+    else p.city = String(p.name || '').split(/[,(]/)[0].trim();
     const r = await overpassFetch(q, 45000), jj = await r.json(), all = [];
     for (const e of jj.elements || []) {
       const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon; if (!isFinite(lat)) continue;
@@ -1238,7 +1241,7 @@ async function overpass() {
       if (!isFinite(h) || h <= 0) { const lv = num(t['building:levels']); h = isFinite(lv) && lv > 0 ? Math.round(lv * 3.2 + 3) : ty[3]; est = true; }
       if (!h) continue;
       const name = t['name:es'] || t.name || (ty[2] + ' de ' + Math.round(h) + ' m');
-      all.push({name, lat, lon, h, est, elev: null, shape: ty[5], km, cat: ty[1], lab: ty[2], wd: t.wikidata, wp: t.wikipedia, sc: ty[4] + wiki + Math.min(h, 150) / 15 + (est ? 0 : 0.5) + (t.name ? 0 : -2) - km / 4});
+      all.push({name, lat, lon, h, est, elev: null, shape: ty[5], km, cat: ty[1], lab: ty[2], wd: t.wikidata, wp: t.wikipedia, city: t['addr:city'] || p.city, sc: ty[4] + wiki + Math.min(h, 150) / 15 + (est ? 0 : 0.5) + (t.name ? 0 : -2) - km / 4});
     }
     all.sort((x, y) => y.sc - x.sc);
     const out = []; let peaks = 0;
@@ -1991,6 +1994,11 @@ function mapSubjMode() { MP.mode = 'sub'; location.hash = 'mapa'; setTimeout(() 
 $('mMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; MP.mode = b.dataset.mm; mapModeUI(); $('mNote').textContent = MP.mode === 'sub' ? 'Toca el mapa donde está el sujeto.' : 'Toca el mapa para colocar tu punto de disparo.'; });
 $('mSh').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, h: +$('mSh').value || ms.h}); } });
 $('mSn').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms && $('mSn').value.trim()) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, name: $('mSn').value.trim()}); } });
+$('mGoo').addEventListener('click', e => {
+  const ms = items('subj').find(x => x.id === 'u-mapsubj'), nm = $('mSn').value.trim() || (ms && !/^Sujeto del mapa/.test(ms.name) ? ms.name : '');
+  if (!nm) { e.preventDefault(); toast('Escribe primero el nombre del sujeto para buscar su altura en Google.'); return; }
+  $('mGoo').href = 'https://www.google.com/search?q=' + encodeURIComponent('qué altura tiene ' + nm);
+});
 $('mSubX').addEventListener('click', () => { MP.subEdit = false; if (MP.mode === 'sub') MP.mode = 'me'; mapModeUI(); });
 $('mKeep').addEventListener('click', async () => {
   const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (!ms) { $('mNote').textContent = 'Primero coloca un sujeto en el mapa.'; return; }

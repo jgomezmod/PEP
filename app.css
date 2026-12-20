@@ -195,3 +195,5 @@ b.good{color:#2DECC1}b.bad{color:#ff9aa5}
 #mSubBox label.mini{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--mute);margin:0;flex:1;min-width:0}
 #mSubBox label.mini input{min-height:36px;padding:4px 8px}
 #mSubBox .row2{align-items:flex-end}
+
+.hbtn{background:none;border:0;padding:0;min-height:0;color:inherit;font:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
