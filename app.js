@@ -1934,6 +1934,7 @@ async function importPlan(raw) {
     const ex = items('subj').find(x => hav(x.lat, x.lon, o.s.la, o.s.lo) < 0.03);
     if (ex) sid = ex.id; else { sid = 'u-' + Date.now().toString(36) + 's'; const sd = {kind: 'subj', name: o.s.n || 'Sujeto del plan', lat: +o.s.la, lon: +o.s.lo, h: +o.s.h || 30, shape: o.s.sh || 'generico'}; if (o.s.e != null) sd.elev = +o.s.e; await put(sid, sd); }
   }
+  if (!isFinite(o.la) || !isFinite(o.lo)) { const b = o.s && isFinite(o.s.la) ? o.s : null, h = place(); o.la = b ? +b.la : h.lat; o.lo = b ? +b.lo : h.lon; }
   const tz = o.tz || zoneFor({lat: o.la, lon: o.lo}), d = new Date(o.t), ob = new A.Observer(o.la, o.lo, 30);
   const body = o.tg === 'sun' ? 'Sun' : 'Moon', bh = hor(body, d, ob);
   const p = {kind: 'plan', type: o.ty || 'mapa', title: o.ti || 'Plan importado', t: d.toISOString(), start: new Date(d.getTime() - 45 * 6e4).toISOString(), end: new Date(d.getTime() + 30 * 6e4).toISOString(), lat: +o.la, lon: +o.lo, tz, note: o.no || '',
