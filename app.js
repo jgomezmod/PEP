@@ -981,7 +981,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.6';
+const VER = '4.7';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1026,9 +1026,10 @@ async function overpass() {
   let p; try { p = await ovCenter(); } catch (e) { ovMsg = GPS_NO; drawEquipo(); return; }
   const R = 15000;
   ovMsg = 'Buscando en OpenStreetMap…'; drawEquipo();
-  const q = `[out:json][timeout:25];(nwr(around:${R},${p.lat},${p.lon})["height"]["man_made"~"tower|lighthouse|water_tower|windmill|chimney|obelisk"];nwr(around:${R},${p.lat},${p.lon})["height"]["building"~"church|cathedral|chapel|tower|castle"];nwr(around:${R},${p.lat},${p.lon})["height"]["historic"];nwr(around:${R},${p.lat},${p.lon})["height"]["tourism"="attraction"];node(around:${R * 2},${p.lat},${p.lon})["natural"="peak"]["name"]["ele"];);out center 80;`;
+  const bb = r0 => { const dl = r0 / 110540, dn = r0 / (111320 * Math.cos(rad(p.lat))); return `${(p.lat - dl).toFixed(4)},${(p.lon - dn).toFixed(4)},${(p.lat + dl).toFixed(4)},${(p.lon + dn).toFixed(4)}`; };
+  const q = `[out:json][timeout:60][bbox:${bb(R)}];(nwr["height"]["man_made"~"tower|lighthouse|water_tower|windmill|chimney|obelisk"];nwr["height"]["building"~"church|cathedral|chapel|tower|castle"];nwr["height"]["historic"];nwr["height"]["tourism"="attraction"];node["natural"="peak"]["name"]["ele"](${bb(R * 2)}););out center 80;`;
   try {
-    const r = await fetchT('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, 30000);
+    const r = await overpassFetch(q, 30000);
     const j = await r.json();
     ovRes = (j.elements || []).map(e => {
       const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
@@ -1037,7 +1038,7 @@ async function overpass() {
     }).filter(x => isFinite(x.lat) && (x.shape === 'pico' ? isFinite(x.elev) : x.h >= 15) && x.name)
       .sort((a, b) => (b.shape === 'pico' ? b.elev / 20 : b.h) - (a.shape === 'pico' ? a.elev / 20 : a.h)).slice(0, 40);
     ovMsg = ovRes.length ? `${ovRes.length} candidatos cerca de ${p.name}` : 'No he encontrado puntos con altura conocida en la zona.';
-  } catch (e) { ovMsg = 'No se pudo consultar OpenStreetMap.'; }
+  } catch (e) { ovMsg = 'Los servidores de OpenStreetMap están saturados ahora mismo (he probado varios). Vuelve a intentarlo en unos minutos.'; }
   drawEquipo();
 }
 async function addOv(i) {
@@ -1470,7 +1471,7 @@ async function osmCorridor(a, b, radius) {
   if (OBS.cache[key]) return OBS.cache[key];
   const L2 = `${radius},${a.lat},${a.lon},${b.lat},${b.lon}`;
   const q = `[out:json][timeout:40][maxsize:60000000];(way["building"](around:${L2});way["natural"="wood"](around:${L2});way["landuse"="forest"](around:${L2});node["natural"="tree"](around:${Math.min(radius, 12)},${a.lat},${a.lon},${b.lat},${b.lon});way["man_made"~"tower|chimney|water_tower"](around:${L2}););out geom tags qt;`;
-  const r = await fetchT('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, 60000);
+  const r = await overpassFetch(q, 60000);
   if (!r.ok) throw new Error('overpass');
   const j = await r.json();
   return (OBS.cache[key] = j.elements || []);
@@ -1607,7 +1608,7 @@ async function setMapSubj(ll) {
   const info = []; let named = '';
   try {
     const q = `[out:json][timeout:20];(way["building"](around:8,${d.lat},${d.lon});way["man_made"](around:8,${d.lat},${d.lon});node["man_made"~"tower|mast|chimney|obelisk|lighthouse"](around:20,${d.lat},${d.lon});node["natural"="peak"](around:80,${d.lat},${d.lon}););out tags geom 8;`;
-    const r = await fetchT('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, 25000);
+    const r = await overpassFetch(q, 25000);
     const els = (await r.json()).elements || [], [P] = enu(d.lat, d.lon);
     const hit = els.find(e => e.type === 'way' && e.geometry && pip(0, 0, e.geometry.map(g => P(g.lat, g.lon)))) || els.find(e => e.type === 'node');
     if (hit) {
@@ -1670,6 +1671,22 @@ function mapAlt(ll, s) {
     const pts = [[ll.lat, ll.lng]]; if (s) pts.push([s.lat, s.lon]);
     elevs(pts).then(v => { ALT.cache[k] = v; show(v); }).catch(() => {});
   }, 600);
+}
+
+/* ================= v4.7: Overpass con servidores espejo ================= */
+const OVP = {eps: ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'], best: 0};
+async function overpassFetch(q, ms) {
+  let last = null;
+  for (let k = 0; k < OVP.eps.length * 2; k++) {
+    const i = (OVP.best + k) % OVP.eps.length;
+    if (k === OVP.eps.length) await new Promise(r => setTimeout(r, 2500));
+    try {
+      const r = await fetchT(OVP.eps[i], {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, Math.min(ms, 45000));
+      if (r.ok) { const ct = r.headers.get('content-type') || ''; if (ct.includes('json')) { OVP.best = i; return r; } last = 'formato'; continue; }
+      last = r.status;
+    } catch (e) { last = e.name; }
+  }
+  throw new Error('overpass ' + last);
 }
 
 /* ================= navegación ================= */
