@@ -28,7 +28,7 @@ pre,.scroll{overflow-x:auto}
 <body>
 <main>
 <header class="top">
-<div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v4.4</em></span></div></div>
+<div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v4.5</em></span></div></div>
 <h1 id="ttl">Luna sobre el sujeto</h1>
 <p id="sub">Elige sujeto, día y altura de la luna: te digo a qué hora y desde dónde disparar.</p>
 <nav id="subnav" class="subnav" aria-label="Apartados"></nav>
@@ -153,6 +153,12 @@ pre,.scroll{overflow-x:auto}
 </form>
 <div class="where"><input id="mQ" type="search" placeholder="Busca un sitio o pega coordenadas" aria-label="Buscar sitio" style="flex:1 1 200px;width:auto"><button type="button" class="btn" id="mGo">Buscar</button><button type="button" class="btn alt" id="mGps">Mi posición GPS</button><button type="button" class="btn alt" id="mSaveP">Guardar como lugar</button></div>
 <div id="mQr" class="chips"></div>
+<div class="seg" id="mMode" role="group" aria-label="Qué colocas al tocar el mapa"><button type="button" data-mm="me" class="on">Al tocar: tu punto de disparo</button><button type="button" data-mm="sub">Al tocar: el sujeto</button></div>
+<div id="mSubBox" class="panel inline" hidden>
+<label>Nombre del sujeto<input id="mSn" type="text" placeholder="Sujeto del mapa"></label>
+<label>Altura del sujeto (m)<input id="mSh" type="number" min="1" step="1" value="30"></label>
+<div class="where wide"><button type="button" class="btn alt" id="mKeep">Guardar como punto de interés</button><button type="button" class="btn" id="mToPlan">Planificar con este sujeto</button></div>
+</div>
 <div class="where"><button type="button" class="btn" id="mPlay">Reproducir</button><button type="button" class="btn alt" id="mNow">Ahora</button><button type="button" class="btn alt" id="mPlan">Usar el plan</button><button type="button" class="btn alt" id="mPlace">Ir a mi lugar</button></div>
 <div id="map"></div>
 <p class="cap" id="mNote"></p>

@@ -173,7 +173,7 @@ function lunaUI() {
   const ss = items('subj');
   if (prefs.subj !== '' && !ss.find(s => s.id === prefs.subj)) prefs.subj = ss[0] ? ss[0].id : '';
   const p = place(), km = s => isFinite(p.lat) ? hav(p.lat, p.lon, s.lat, s.lon) : 0;
-  $('lSuj').innerHTML = `<option value=""${prefs.subj === '' ? ' selected' : ''}>Sin sujeto: solo desde ${esc(p.name)}</option><optgroup label="Por cercanía a ${esc(p.name)}">` + ss.map(s => [s, km(s)]).sort((a, b) => a[1] - b[1]).map(([s, k]) => `<option value="${esc(s.id)}"${s.id === prefs.subj ? ' selected' : ''}>${esc(s.name)} · ${s.h} m · ${k < 1 ? '<1' : Math.round(k)} km</option>`).join('') + '</optgroup>';
+  $('lSuj').innerHTML = `<option value=""${prefs.subj === '' ? ' selected' : ''}>Sin sujeto: solo desde ${esc(p.name)}</option><optgroup label="Por cercanía a ${esc(p.name)}">` + ss.map(s => [s, km(s)]).sort((a, b) => a[1] - b[1]).map(([s, k]) => `<option value="${esc(s.id)}"${s.id === prefs.subj ? ' selected' : ''}>${esc(s.name)} · ${s.h} m · ${k < 1 ? '<1' : Math.round(k)} km</option>`).join('') + '</optgroup><option value="__map">Marcar el sujeto en el mapa…</option>';
   tgUI();
 }
 function tgUI() {
@@ -182,7 +182,7 @@ function tgUI() {
   const show = {rs: t === 'moon' || t === 'sun', ec: t === 'ecl', mt: t === 'met', mw: t === 'mw', tm: t === 'mw' || t === 'met', dk: t === 'moon' || t === 'sun' || t === 'ecl'};
   for (const [c, v] of Object.entries(show)) document.querySelectorAll('#fLuna .' + c).forEach(e => { e.hidden = !v; });
   $('lModo').innerHTML = `<option value="rise">Salida ${t === 'sun' ? 'del sol' : 'de la luna'}</option><option value="set">Puesta ${t === 'sun' ? 'del sol' : 'de la luna'}</option>`.replace(`value="${prefs.mode || 'rise'}"`, `value="${prefs.mode || 'rise'}" selected`);
-  $('lEnc').options[0].textContent = (t === 'sun' ? 'Sol' : 'Luna') + ' apoyado' + (t === 'sun' ? '' : 'a') + ' en la punta';
+  $('lEnc').options[0].textContent = (t === 'sun' ? 'Sol apoyado' : 'Luna apoyada') + ' en la punta';
   if (t === 'ecl' || t === 'met') {
     const T = tf(place().tz), D = d => d.toLocaleDateString('es-ES', {timeZone: place().tz, day: 'numeric', month: 'short', year: 'numeric'});
     const cat = t === 'ecl' ? 'eclipse' : 'meteoros', L = plnEvents().filter(e => e.cat === cat && e.d > new Date(Date.now() - 864e5)), e = curEv(cat);
@@ -191,7 +191,10 @@ function tgUI() {
   }
 }
 $('tgts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; prefs.tg = b.dataset.tg; prefs.tmKey = ''; savePrefs(); tgUI(); drawLuna(); });
-$('lSuj').addEventListener('change', () => { prefs.subj = $('lSuj').value; savePrefs(); });
+$('lSuj').addEventListener('change', () => {
+  if ($('lSuj').value === '__map') { lunaUI(); mapSubjMode(); return; }
+  prefs.subj = $('lSuj').value; savePrefs();
+});
 $('lModo').addEventListener('change', () => { prefs.mode = $('lModo').value; savePrefs(); });
 $('lEcl').addEventListener('change', () => { prefs.ecl = +$('lEcl').value; prefs.fase = null; savePrefs(); tgUI(); });
 $('lFase').addEventListener('change', () => { prefs.fase = +$('lFase').value; savePrefs(); });
@@ -680,10 +683,10 @@ const EQK = {equipo: ['cam', 'lens'], lugares: ['place'], sujetos: ['subj']};
 function drawEquipo() {
   const pp = place(), kinds = EQK[cur] || ['cam', 'lens'];
   const ov = `<div class="eq ov"><h3>Buscar puntos de interés</h3>` + (ONLINE
-    ? `<p class="cap">Busca en OpenStreetMap torres, iglesias, faros y cimas con altura conocida (15 km; cimas hasta 30 km).</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p><ul>${ovRes.map((o, i) => `<li><span>${esc(o.name)}<small>${o.shape === 'pico' ? 'Cima a ' + Math.round(o.elev) + ' m' : Math.round(o.h) + ' m de altura'} · a ${nf(o.km)} km</small></span><div><button type="button" class="sm" data-ov="${i}">Añadir</button></div></li>`).join('')}</ul>`
+    ? `<p class="cap">Busca en OpenStreetMap torres, iglesias, faros y cimas con altura conocida (15 km; cimas hasta 30 km).</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p><ul>${ovRes.map((o, i) => `<li><span>${esc(o.name)}<small>${o.shape === 'pico' ? 'Cima a ' + Math.round(o.elev) + ' m' : Math.round(o.h) + ' m de altura'} · a ${nf(o.km)} km</small></span><div><button type="button" class="sm" data-ovp="${i}">Planificar</button><button type="button" class="sm alt" data-ov="${i}">Guardar</button></div></li>`).join('')}</ul>`
     : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
   const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
-  $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div><button type="button" class="sm alt" data-ed="${esc(it.id)}" data-k="${k}">Editar</button><button type="button" class="sm alt" data-del="${esc(it.id)}" data-k="${k}">Borrar</button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
+  $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div>${k === 'subj' ? `<button type="button" class="sm" data-pl="${esc(it.id)}">Planificar</button><button type="button" class="sm alt" data-mp="${esc(it.id)}">Mapa</button>` : k === 'place' ? `<button type="button" class="sm${it.id === prefs.place ? ' alt' : ''}" data-up="${esc(it.id)}">${it.id === prefs.place ? 'En uso' : 'Usar'}</button>` : ''}<button type="button" class="sm alt" data-ed="${esc(it.id)}" data-k="${k}">Editar</button><button type="button" class="sm alt" data-del="${esc(it.id)}" data-k="${k}">Borrar</button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
 }
 function openEd(kind, it) {
   editing = {kind, id: it ? it.id : 'u-' + Date.now().toString(36)};
@@ -704,6 +707,10 @@ $('eqLists').addEventListener('click', e => {
   else if (b.dataset.ed) openEd(b.dataset.k, items(b.dataset.k).find(x => x.id === b.dataset.ed));
   else if (b.id === 'ovGo') { prefs.ovFrom = $('ovFrom').value; savePrefs(); overpass(); }
   else if (b.dataset.ov) addOv(+b.dataset.ov);
+  else if (b.dataset.ovp) { addOv(+b.dataset.ovp).then(id => { if (id) planSubj(id); }); }
+  else if (b.dataset.pl) planSubj(b.dataset.pl);
+  else if (b.dataset.mp) { prefs.subj = b.dataset.mp; savePrefs(); lunaUI(); location.hash = 'mapa'; setTimeout(() => { const q = items('subj').find(x => x.id === b.dataset.mp); if (q && MP.map) { MP.map.setView([q.lat, q.lon], 15); mapDraw(); } }, 150); }
+  else if (b.dataset.up) { prefs.place = b.dataset.up; savePrefs(); efemUI(); lunaUI(); drawEquipo(); }
   else if (b.dataset.del) {
     if (b.dataset.sure) remove(b.dataset.del, b.dataset.k);
     else { b.dataset.sure = 1; b.textContent = '¿Seguro?'; }
@@ -973,7 +980,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.4';
+const VER = '4.5';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1037,7 +1044,7 @@ async function addOv(i) {
   if (elev == null && ONLINE) { try { elev = Math.round((await elevs([[o.lat, o.lon]]))[0]); } catch (e) {} }
   const d = {kind: 'subj', name: o.name, lat: +o.lat.toFixed(5), lon: +o.lon.toFixed(5), h: o.shape === 'pico' ? 2 : Math.round(o.h), shape: o.shape};
   if (elev != null) d.elev = elev;
-  await put('u-' + Date.now().toString(36), d); ovRes.splice(i, 1); drawEquipo();
+  const id = 'u-' + Date.now().toString(36); await put(id, d); ovRes.splice(i, 1); drawEquipo(); return id;
 }
 
 /* ================= VISOR RA ================= */
@@ -1191,7 +1198,7 @@ function mapInit() {
   MP.lay = L.layerGroup().addTo(MP.map);
   MP.me = L.marker([p.lat, p.lon], {draggable: true, icon: L.divIcon({className: 'pin me', iconSize: [24, 24], iconAnchor: [12, 12]}), title: 'Tu posición (arrástrala)'}).addTo(MP.map);
   MP.me.on('drag', mapDraw);
-  MP.map.on('click', e => { MP.me.setLatLng(e.latlng); mapDraw(); });
+  MP.map.on('click', e => { if (MP.mode === 'sub') setMapSubj(e.latlng); else { MP.me.setLatLng(e.latlng); mapDraw(); } });
   MP.map.on('zoomend', mapDraw);
   return true;
 }
@@ -1223,8 +1230,9 @@ function mapDraw() {
   // puntos de interés y sujeto
   const s = subj();
   for (const q of items('subj')) {
-    const isS = s && q.id === s.id;
-    const m = L.marker([q.lat, q.lon], {icon: L.divIcon({className: 'pin sub' + (isS ? ' on' : ''), iconSize: isS ? [18, 18] : [12, 12], iconAnchor: isS ? [9, 9] : [6, 6]}), title: q.name}).addTo(MP.lay);
+    const isS = s && q.id === s.id, mine = q.id === 'u-mapsubj';
+    const m = L.marker([q.lat, q.lon], {draggable: mine, icon: L.divIcon({className: 'pin sub' + (isS ? ' on' : '') + (mine ? ' mapsub' : ''), iconSize: isS ? [20, 20] : [12, 12], iconAnchor: isS ? [10, 10] : [6, 6]}), title: q.name}).addTo(MP.lay);
+    if (mine) m.on('dragend', ev => setMapSubj(ev.target.getLatLng()));
     m.bindTooltip(esc(q.name), {direction: 'top', permanent: isS});
     m.on('click', () => { prefs.subj = q.id; savePrefs(); lunaUI(); mapDraw(); });
   }
@@ -1245,6 +1253,7 @@ function mapDraw() {
   } else { set('mSub', 'Toca uno en el mapa'); $('mSubL').textContent = 'Sujeto'; }
 }
 function drawMapa() {
+  setTimeout(mapModeUI, 0);
   if (!$('mFecha').value) { const tz = place().tz; $('mFecha').value = new Date().toLocaleDateString('sv-SE', {timeZone: tz}); const n = new Date(); $('mT').value = Math.round((n - midnight($('mFecha').value, tz)) / 6e4); }
   if (!mapInit()) { $('mNote').textContent = 'No se pudo cargar el mapa.'; return; }
   setTimeout(() => { MP.map.invalidateSize(); mapDraw(); }, 50);
@@ -1582,6 +1591,36 @@ $('bRes').addEventListener('click', async e => {
     b.disabled = false; $('bMsg').textContent = `Comprobadas las ${n} primeras.`;
   }
 });
+
+/* ================= v4.5: sujeto marcado en el mapa ================= */
+function planSubj(id) { prefs.subj = id; savePrefs(); lunaUI(); location.hash = 'luna'; }
+async function setMapSubj(ll) {
+  const old = items('subj').find(x => x.id === 'u-mapsubj');
+  const d = {kind: 'subj', name: ($('mSn').value || '').trim() || (old && old.name) || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: +$('mSh').value || (old && old.h) || 30, shape: (old && old.shape) || 'generico'};
+  prefs.subj = 'u-mapsubj'; savePrefs();
+  await put('u-mapsubj', d);
+  $('mNote').textContent = `Sujeto colocado (${d.h} m de altura). Arrástralo para afinar, cambia la altura arriba y vuelve a Plan para calcular.`;
+  mapModeUI();
+}
+function mapModeUI() {
+  for (const b of $('mMode').children) b.classList.toggle('on', b.dataset.mm === (MP.mode || 'me'));
+  const ms = items('subj').find(x => x.id === 'u-mapsubj');
+  $('mSubBox').hidden = MP.mode !== 'sub' && !(ms && prefs.subj === 'u-mapsubj');
+  if (ms && document.activeElement !== $('mSh')) $('mSh').value = ms.h;
+  if (ms && document.activeElement !== $('mSn') && !$('mSn').value) $('mSn').value = ms.name === 'Sujeto del mapa' ? '' : ms.name;
+}
+function mapSubjMode() { MP.mode = 'sub'; location.hash = 'mapa'; setTimeout(() => { mapModeUI(); $('mNote').textContent = 'Toca el mapa donde está el sujeto (edificio, torre, árbol, cima…). Puedes buscarlo arriba por nombre.'; }, 120); }
+$('mMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; MP.mode = b.dataset.mm; mapModeUI(); $('mNote').textContent = MP.mode === 'sub' ? 'Toca el mapa donde está el sujeto.' : 'Toca el mapa para colocar tu punto de disparo.'; });
+$('mSh').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, h: +$('mSh').value || ms.h}); } });
+$('mSn').addEventListener('change', () => { const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (ms && $('mSn').value.trim()) { const {id, ...rest} = ms; put('u-mapsubj', {...rest, name: $('mSn').value.trim()}); } });
+$('mKeep').addEventListener('click', async () => {
+  const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (!ms) { $('mNote').textContent = 'Primero coloca un sujeto en el mapa.'; return; }
+  const id = 'u-' + Date.now().toString(36), nm = $('mSn').value.trim() || 'Punto del mapa ' + new Date().toLocaleDateString('es-ES');
+  await put(id, {kind: 'subj', name: nm, lat: ms.lat, lon: ms.lon, h: ms.h, shape: ms.shape});
+  prefs.subj = id; savePrefs(); $('mSn').value = ''; lunaUI(); mapDraw();
+  $('mNote').textContent = `«${nm}» guardado en Puntos de interés y elegido como sujeto.`;
+});
+$('mToPlan').addEventListener('click', () => { if (subj()) location.hash = 'luna'; else $('mNote').textContent = 'Elige o coloca un sujeto primero.'; });
 
 /* ================= navegación ================= */
 const VIEWS = {
