@@ -28,7 +28,7 @@ pre,.scroll{overflow-x:auto}
 <body>
 <main>
 <header class="top">
-<div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v4.3</em></span></div></div>
+<div class="brand"><img src="icon-192.png" alt="" width="44" height="44"><div><b>PEP</b><span>Photo Ephemerides Planner · <em id="ver">v4.4</em></span></div></div>
 <h1 id="ttl">Luna sobre el sujeto</h1>
 <p id="sub">Elige sujeto, día y altura de la luna: te digo a qué hora y desde dónde disparar.</p>
 <nav id="subnav" class="subnav" aria-label="Apartados"></nav>
@@ -87,6 +87,12 @@ pre,.scroll{overflow-x:auto}
 <a class="btn alt" id="lGcal" href="https://calendar.google.com" target="_blank" rel="noopener">Google Calendar</a>
 <span id="msg" class="cap"></span>
 </div>
+<div class="where">
+<button type="button" class="btn" id="l3d">Vista simulada 3D</button>
+<button type="button" class="btn alt" id="lLos">Comprobar obstáculos</button>
+<a class="btn alt" id="lSv" href="https://www.google.com/maps" target="_blank" rel="noopener">Street View</a>
+</div>
+<p class="cap" id="lLosR"></p>
 <p class="cap" id="rNota"></p>
 <h2 id="tbT">Todas las opciones de ese día</h2>
 <p class="cap">Toca una fila para verla en el visor. Con la luna o el sol bajos te alejas más y se ven más grandes respecto al sujeto, pero más obstáculos pueden taparlos.</p>
@@ -145,6 +151,8 @@ pre,.scroll{overflow-x:auto}
 <label>Fecha<input id="mFecha" type="date"></label>
 <label class="wide">Hora: <output id="mTv"></output><input id="mT" type="range" min="0" max="1439" step="1" value="720"></label>
 </form>
+<div class="where"><input id="mQ" type="search" placeholder="Busca un sitio o pega coordenadas" aria-label="Buscar sitio" style="flex:1 1 200px;width:auto"><button type="button" class="btn" id="mGo">Buscar</button><button type="button" class="btn alt" id="mGps">Mi posición GPS</button><button type="button" class="btn alt" id="mSaveP">Guardar como lugar</button></div>
+<div id="mQr" class="chips"></div>
 <div class="where"><button type="button" class="btn" id="mPlay">Reproducir</button><button type="button" class="btn alt" id="mNow">Ahora</button><button type="button" class="btn alt" id="mPlan">Usar el plan</button><button type="button" class="btn alt" id="mPlace">Ir a mi lugar</button></div>
 <div id="map"></div>
 <p class="cap" id="mNote"></p>

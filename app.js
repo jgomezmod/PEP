@@ -291,14 +291,15 @@ function visor(s, r, t, frac, o) {
     const mo = hor('Moon', r.d, o), dx = ((mo.az - r.az + 540) % 360) - 180, mx = cx + dx * k, my = hy - mo.alt * k, mr = Math.max(0.26 * k, 3);
     if (mo.alt > -1 && mx > -20 && mx < W + 20 && my > -20) tgt += `<circle cx="${mx}" cy="${my}" r="${mr * 4}" fill="#fff3d6" opacity=".25"/><circle cx="${mx}" cy="${my}" r="${mr}" fill="#f4efe0"/><text x="${mx}" y="${my - mr - 6}" fill="#fff" font-family="${FONT}" font-size="13" text-anchor="middle">Luna</text>`;
   }
-  const sil = s ? `<g fill="#03060d">${shape(s.shape, cx, hy + 1, Math.max(2, deg(Math.atan(WR[s.shape || 'generico'] * s.h / r.dm)) * k), r.top * k)}</g>` : '';
+  const L3 = build3d(r, k, hy, cx, hf);
+  const sil = s && !(L3 && L3.found) ? `<g fill="#03060d">${shape(s.shape, cx, hy + 1, Math.max(2, deg(Math.atan(WR[s.shape || 'generico'] * s.h / r.dm)) * k), r.top * k)}</g>` : '';
   const out = ty < 0 ? `<text x="14" y="48" fill="#ffb3c0" font-family="${FONT}" font-size="14">${TG[t][0]} queda ${nf(r.alt - vf * 0.82)}° por encima del encuadre: usa una focal más corta</text>` : '';
   sv.innerHTML = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
   <rect width="600" height="400" fill="url(#g)"/>${stars}${tgt}
   <rect y="${hy}" width="600" height="${Hh - hy}" fill="#03060d"/>${sil}
-  <path d="M0 ${hy} q60 -6 120 -2 t140 -3 t160 -1 t180 -3 V${hy + 2} H0Z" fill="#03060d"/>
-  <text x="14" y="26" fill="#fff" font-family="${FONT}" font-size="15" font-weight="600">${f} mm · ${nf(hf)}° × ${nf(vf)}°</text>${out}`;
-  $('vcap').textContent = (s ? `${s.name} a ${nf(r.dm / 1000)} km` : 'Sin sujeto') + ` con ${c.name} a ${f} mm.` + (auto ? ` Vista con tu objetivo más angular: a ${focal()} mm no cabe.` : '') + ' Simulación aproximada: horizonte al 18 % inferior y silueta esquemática.';
+  <path d="M0 ${hy} q60 -6 120 -2 t140 -3 t160 -1 t180 -3 V${hy + 2} H0Z" fill="#03060d"/>${L3 ? L3.svg : ''}
+  <text x="14" y="26" fill="#fff" font-family="${FONT}" font-size="15" font-weight="600">${L3 ? 'Vista simulada · ' : ''}${f} mm · ${nf(hf)}° × ${nf(vf)}°</text>${out}`;
+  $('vcap').textContent = (s ? `${s.name} a ${nf(r.dm / 1000)} km` : 'Sin sujeto') + ` con ${c.name} a ${f} mm.` + (auto ? ` Vista con tu objetivo más angular: a ${focal()} mm no cabe.` : '') + (L3 ? ` Vista simulada con ${L3.n} edificios de OpenStreetMap y el relieve.` : ' Simulación aproximada: horizonte al 18 % inferior y silueta esquemática.');
 }
 function plano(s, r, lbl) {
   const sv = $('plano');
@@ -403,7 +404,8 @@ function drawLuna() {
   visor(s, res, t, frac, o); plano(s, res, name);
   lastLuna = res && !res.bad ? {s, res, t, tz, title} : null;
   for (const id of ['lSave', 'lKml']) $(id).disabled = !lastLuna;
-  if (lastLuna) $('lGcal').href = gcal(curPlan());
+  if (lastLuna) { $('lGcal').href = gcal(curPlan()); $('lSv').href = svUrl(res.la, res.lo, res.az, res.alt); }
+  if (V3D.data && (!lastLuna || V3D.data.key !== lastLuna.res.d.getTime())) { V3D.data = null; }
   $('lAuto').hidden = !ONLINE || !s; $('lElev').hidden = ONLINE || !lastLuna || !s;
   if (lastLuna && s) $('lElev').href = elevUrl([[s.lat, s.lon], [res.la, res.lo]]);
   $('rAzL').textContent = 'Azimut de ' + art;
@@ -677,8 +679,8 @@ let editing = null;
 const EQK = {equipo: ['cam', 'lens'], lugares: ['place'], sujetos: ['subj']};
 function drawEquipo() {
   const pp = place(), kinds = EQK[cur] || ['cam', 'lens'];
-  const ov = `<div class="eq ov"><h3>Puntos de interés cerca de ${esc(pp.name)}</h3>` + (ONLINE
-    ? `<p class="cap">Busca en OpenStreetMap torres, iglesias, faros y cimas con altura conocida (15 km; cimas hasta 30 km). El lugar se cambia en Cielo.</p><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p><ul>${ovRes.map((o, i) => `<li><span>${esc(o.name)}<small>${o.shape === 'pico' ? 'Cima a ' + Math.round(o.elev) + ' m' : Math.round(o.h) + ' m de altura'} · a ${nf(o.km)} km</small></span><div><button type="button" class="sm" data-ov="${i}">Añadir</button></div></li>`).join('')}</ul>`
+  const ov = `<div class="eq ov"><h3>Buscar puntos de interés</h3>` + (ONLINE
+    ? `<p class="cap">Busca en OpenStreetMap torres, iglesias, faros y cimas con altura conocida (15 km; cimas hasta 30 km).</p><label>Buscar cerca de<select id="ovFrom"><option value="gps"${prefs.ovFrom === 'gps' ? ' selected' : ''}>Mi posición GPS</option><option value="map"${prefs.ovFrom === 'map' ? ' selected' : ''}>El punto del Mapa</option>${items('place').map(q => `<option value="${esc(q.id)}"${prefs.ovFrom === q.id || (!prefs.ovFrom && q.id === prefs.place) ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}</select></label><button type="button" class="btn" id="ovGo">Buscar</button><p class="cap">${esc(ovMsg)}</p><ul>${ovRes.map((o, i) => `<li><span>${esc(o.name)}<small>${o.shape === 'pico' ? 'Cima a ' + Math.round(o.elev) + ' m' : Math.round(o.h) + ' m de altura'} · a ${nf(o.km)} km</small></span><div><button type="button" class="sm" data-ov="${i}">Añadir</button></div></li>`).join('')}</ul>`
     : `<p class="cap">La búsqueda automática en OpenStreetMap y la altitud del terreno necesitan conexión directa a internet, que dentro de Claude no hay. Funcionan con PEP abierto como web propia. Mientras, añade sujetos pegando sus coordenadas, o pídeme en el chat los de una zona y te los cargo.</p>`) + '</div>';
   const sorted = k => k !== 'subj' ? items(k) : items(k).map(s => ({...s, _km: hav(pp.lat, pp.lon, s.lat, s.lon)})).sort((a, b) => a._km - b._km);
   $('eqLists').innerHTML = Object.entries(SCHEMA).filter(([k]) => kinds.includes(k)).map(([k, S]) => `<div class="eq"><h3>${S.t}<button type="button" class="sm alt" data-add="${k}">Añadir ${S.one}</button></h3><ul>${sorted(k).map(it => `<li><span>${esc(it.name)}<small>${esc(S.sum(it))}${it._km != null ? ' · a ' + nf(it._km, 0) + ' km de ' + esc(pp.name) : ''}</small></span><div><button type="button" class="sm alt" data-ed="${esc(it.id)}" data-k="${k}">Editar</button><button type="button" class="sm alt" data-del="${esc(it.id)}" data-k="${k}">Borrar</button></div></li>`).join('') || '<li><small>Nada aún</small></li>'}</ul></div>`).join('') + (cur === 'sujetos' ? ov : '');
@@ -700,7 +702,7 @@ $('eqLists').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.add) openEd(b.dataset.add);
   else if (b.dataset.ed) openEd(b.dataset.k, items(b.dataset.k).find(x => x.id === b.dataset.ed));
-  else if (b.id === 'ovGo') overpass();
+  else if (b.id === 'ovGo') { prefs.ovFrom = $('ovFrom').value; savePrefs(); overpass(); }
   else if (b.dataset.ov) addOv(+b.dataset.ov);
   else if (b.dataset.del) {
     if (b.dataset.sure) remove(b.dataset.del, b.dataset.k);
@@ -971,7 +973,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '4.3';
+const VER = '4.4';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1005,8 +1007,16 @@ $('lAuto').addEventListener('click', async () => {
   } catch (e) { $('msg').textContent = 'No se pudo consultar el terreno'; }
 });
 let ovRes = [], ovMsg = '';
+async function ovCenter() {
+  const v = prefs.ovFrom || 'place';
+  if (v === 'gps') { const g = await gpsPos(); return {name: 'tu posición', lat: g.lat, lon: g.lon}; }
+  if (v === 'map' && MP.me) { const ll = MP.me.getLatLng(); return {name: 'el punto del mapa', lat: ll.lat, lon: ll.lng}; }
+  if (v !== 'place' && v !== 'map') { const q = items('place').find(x => x.id === v); if (q) return q; }
+  return place();
+}
 async function overpass() {
-  const p = place(), R = 15000;
+  let p; try { p = await ovCenter(); } catch (e) { ovMsg = GPS_NO; drawEquipo(); return; }
+  const R = 15000;
   ovMsg = 'Buscando en OpenStreetMap…'; drawEquipo();
   const q = `[out:json][timeout:25];(nwr(around:${R},${p.lat},${p.lon})["height"]["man_made"~"tower|lighthouse|water_tower|windmill|chimney|obelisk"];nwr(around:${R},${p.lat},${p.lon})["height"]["building"~"church|cathedral|chapel|tower|castle"];nwr(around:${R},${p.lat},${p.lon})["height"]["historic"];nwr(around:${R},${p.lat},${p.lon})["height"]["tourism"="attraction"];node(around:${R * 2},${p.lat},${p.lon})["natural"="peak"]["name"]["ele"];);out center 80;`;
   try {
@@ -1186,6 +1196,7 @@ function mapInit() {
   return true;
 }
 function tileNote() {
+  const st = MP.ok ? 'ok' : MP.errs > 2 ? 'ko' : ''; if (st === MP.tst) return; MP.tst = st;
   $('mNote').textContent = MP.ok ? 'Toca el mapa o arrastra el punto violeta para cambiar tu posición. Toca un punto de interés para elegirlo como sujeto.'
     : MP.errs > 2 ? 'Aquí no se carga el mapa de fondo (dentro de Claude están bloqueados los mapas externos); con PEP abierto como web lo verás con calles, satélite o relieve. Las líneas, tus lugares y tus puntos de interés sí funcionan.' : '';
 }
@@ -1287,6 +1298,7 @@ $('fBus').addEventListener('submit', async e => {
     D = hav(me.lat, me.lon, s.lat, s.lon) * 1000; bz = bearing(me.lat, me.lon, s.lat, s.lon);
     el = deg(Math.atan((s.h + (+$('lDesn').value || 0)) / D)) - deg(D * 0.87 / (2 * 6371000));
     if (D < 50) { $('bMsg').textContent = 'Tu punto del mapa está encima del sujeto: muévelo en la pestaña Mapa.'; return; }
+    if (D > 60000) { $('bMsg').textContent = `Tu punto del mapa está a ${Math.round(D / 1000)} km de ${s.name}: colócalo cerca del sujeto en la pestaña Mapa (puedes buscarlo por nombre) y vuelve a buscar.`; $('bRes').innerHTML = ''; return; }
   }
   const o = new A.Observer((me || s).lat, (me || s).lon, 30);
   $('bRes').innerHTML = '';
@@ -1325,7 +1337,7 @@ $('fBus').addEventListener('submit', async e => {
   BUS.res = res; BUS.s = s; BUS.fijo = fijo; BUS.me = me; BUS.body = body;
   $('bMsg').textContent = res.length ? `${res.length} oportunidades ${fijo ? 'desde tu punto del mapa' : 'con su punto de disparo'} para ${s.name}.` : 'No hay ninguna con esas condiciones. Prueba a ampliar fechas, distancia o tipo de luz.';
   const T = tf(tz), Dd = d => d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
-  $('bRes').innerHTML = res.slice(0, 200).map((r, i) => `<article class="pl"><h4>${Dd(r.d)} · ${T(r.d)}</h4><p>${fijo ? `${body === 'Sun' ? 'Sol' : 'Luna'} ${r.off > 0 ? 'sobre' : 'en'} la punta (${r.off >= 0 ? '+' : ''}${nf(r.off)}°), azimut ${nf(r.az)}°` : `${r.dir > 0 ? 'Salida' : 'Puesta'} a ${nf(r.alt)}°, azimut ${nf(r.az)}°, desde ${nf(r.dm / 1000)} km`}${body === 'Moon' ? ` · luna al ${Math.round(r.il * 100)} %` : ''} · ${luz(r.sun).toLowerCase()}</p><div class="acts">${fijo ? `<button type="button" data-bm="${i}">Ver en el mapa</button>` : `<button type="button" data-bp="${i}">Planificar</button><a class="btn alt" href="https://www.google.com/maps/search/?api=1&query=${r.la.toFixed(5)},${r.lo.toFixed(5)}" target="_blank" rel="noopener">Maps</a>`}</div></article>`).join('');
+  $('bRes').innerHTML = res.slice(0, 200).map((r, i) => `<article class="pl"><h4>${Dd(r.d)} · ${T(r.d)}</h4><p>${fijo ? `${body === 'Sun' ? 'Sol' : 'Luna'} ${r.off > 0 ? 'sobre' : 'en'} la punta (${r.off >= 0 ? '+' : ''}${nf(r.off)}°), azimut ${nf(r.az)}°` : `${r.dir > 0 ? 'Salida' : 'Puesta'} a ${nf(r.alt)}°, azimut ${nf(r.az)}°, desde ${nf(r.dm / 1000)} km`}${body === 'Moon' ? ` · luna al ${Math.round(r.il * 100)} %` : ''} · ${luz(r.sun).toLowerCase()}</p><div class="acts">${fijo ? `<button type="button" data-bm="${i}">Ver en el mapa</button>` : `<button type="button" data-bp="${i}">Planificar</button><a class="btn alt" href="https://www.google.com/maps/search/?api=1&query=${r.la.toFixed(5)},${r.lo.toFixed(5)}" target="_blank" rel="noopener">Maps</a>`}<button type="button" class="alt" data-bo="${i}">Obstáculos</button><a class="btn alt" href="${esc(svUrl(fijo ? me.lat : r.la, fijo ? me.lon : r.lo, r.az, r.alt))}" target="_blank" rel="noopener">Street View</a><button type="button" class="alt" data-bk="${i}">Google Earth 3D</button></div><p class="cap" data-lr="${i}"></p></article>`).join('') + (res.length && ONLINE ? `<button type="button" class="btn alt" id="bAll">Comprobar obstáculos de los ${Math.min(25, res.length)} primeros</button>` : '');
 });
 $('bRes').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1388,6 +1400,188 @@ function drawTrazas() {
 }
 for (const id of ['fTr', 'fPol']) { $(id).addEventListener('input', drawTrazas); $(id).addEventListener('change', drawTrazas); }
 $('poNow').addEventListener('click', () => { const tz = place().tz, n = new Date(); $('poF').value = n.toLocaleDateString('sv-SE', {timeZone: tz}); $('poH').value = n.toLocaleTimeString('es-ES', {timeZone: tz, hour: '2-digit', minute: '2-digit'}); drawTrazas(); });
+
+/* ================= v4.4: GPS, búsqueda de sitios, obstáculos y vista 3D ================= */
+function gpsPos() {
+  return new Promise((ok, ko) => {
+    if (!navigator.geolocation) return ko(new Error('nogps'));
+    navigator.geolocation.getCurrentPosition(p => ok({lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy}), ko, {enableHighAccuracy: true, timeout: 15000, maximumAge: 60000});
+  });
+}
+const GPS_NO = 'No se pudo obtener tu posición. Dentro de Claude el GPS está bloqueado; en la app instalada, revisa que Chrome tenga permiso de ubicación.';
+async function geocode(q) {
+  const c = parseCoords(q); if (c) return [{name: q.trim(), lat: c[0], lon: c[1]}];
+  if (!ONLINE) throw new Error('offline');
+  const r = await fetchT('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es&q=' + encodeURIComponent(q));
+  return (await r.json()).map(x => ({name: x.display_name, lat: +x.lat, lon: +x.lon}));
+}
+/* --- mapa: GPS, búsqueda y guardar lugar --- */
+$('mGps').addEventListener('click', async () => {
+  $('mNote').textContent = 'Buscando tu posición…';
+  try { const p = await gpsPos(); MP.me.setLatLng([p.lat, p.lon]); MP.map.setView([p.lat, p.lon], 15); $('mNote').textContent = `Posición GPS con ±${Math.round(p.acc)} m de precisión.`; mapDraw(); }
+  catch (e) { $('mNote').textContent = GPS_NO; }
+});
+async function mapSearch() {
+  const q = $('mQ').value.trim(); if (!q) return;
+  $('mQr').innerHTML = '';
+  try {
+    const L2 = await geocode(q);
+    if (!L2.length) { $('mNote').textContent = 'Sin resultados.'; return; }
+    if (L2.length === 1 && parseCoords(q)) { goMapTo(L2[0]); return; }
+    MP.q = L2; $('mQr').innerHTML = L2.map((x, i) => `<button type="button" data-q="${i}">${esc(x.name.split(',').slice(0, 3).join(','))}</button>`).join('');
+  } catch (e) { $('mNote').textContent = ONLINE ? 'No se pudo buscar ahora.' : 'Aquí solo puedo situar coordenadas (pega «lat, lon» o un enlace largo de Google Maps); la búsqueda por nombre funciona en la app instalada.'; }
+}
+function goMapTo(x) { MP.me.setLatLng([x.lat, x.lon]); MP.map.setView([x.lat, x.lon], 15); $('mQr').innerHTML = ''; MP.qname = x.name.split(',')[0]; mapDraw(); }
+$('mGo').addEventListener('click', mapSearch);
+$('mQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); mapSearch(); } });
+$('mQr').addEventListener('click', e => { const b = e.target.closest('button'); if (b && MP.q) goMapTo(MP.q[+b.dataset.q]); });
+$('mSaveP').addEventListener('click', async () => {
+  const ll = MP.me.getLatLng(), nm = (MP.qname || 'Punto del mapa') + ' ' + new Date().toLocaleDateString('es-ES');
+  await put('u-' + Date.now().toString(36), {kind: 'place', name: nm, lat: +ll.lat.toFixed(5), lon: +ll.lng.toFixed(5), tz: zoneFor({lat: ll.lat, lon: ll.lng})});
+  $('mNote').textContent = `Guardado en Lugares como «${nm}». Puedes renombrarlo allí.`;
+});
+
+/* --- obstáculos: relieve + OpenStreetMap --- */
+const OBS = {cache: {}};
+function enu(lat0, lon0) { const kx = Math.cos(rad(lat0)) * 111320, ky = 110540; return [(lat, lon) => [(lon - lon0) * kx, (lat - lat0) * ky]]; }
+function pip(x, y, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+function osmH(t) {
+  const n = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : null; };
+  if (t.height && n(t.height) != null) return {h: n(t.height), est: false};
+  if (t['building:levels'] && n(t['building:levels']) != null) return {h: n(t['building:levels']) * 3.2 + (t['roof:levels'] ? n(t['roof:levels']) * 2.8 : 1.5), est: true};
+  if (t.natural === 'tree') return {h: 10, est: true};
+  if (t.natural === 'wood' || t.landuse === 'forest') return {h: 18, est: true};
+  if (t['man_made'] === 'tower' || t.building === 'church') return {h: 25, est: true};
+  return {h: 9, est: true};
+}
+async function osmCorridor(a, b, radius) {
+  const key = [a.lat, a.lon, b.lat, b.lon, radius].map(v => (+v).toFixed(4)).join();
+  if (OBS.cache[key]) return OBS.cache[key];
+  const L2 = `${radius},${a.lat},${a.lon},${b.lat},${b.lon}`;
+  const q = `[out:json][timeout:40][maxsize:60000000];(way["building"](around:${L2});way["natural"="wood"](around:${L2});way["landuse"="forest"](around:${L2});node["natural"="tree"](around:${Math.min(radius, 12)},${a.lat},${a.lon},${b.lat},${b.lon});way["man_made"~"tower|chimney|water_tower"](around:${L2}););out geom tags qt;`;
+  const r = await fetchT('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, 60000);
+  if (!r.ok) throw new Error('overpass');
+  const j = await r.json();
+  return (OBS.cache[key] = j.elements || []);
+}
+// Devuelve el análisis de visibilidad entre "from" y el sujeto s
+async function losCheck(from, s, wantBuildings = true, radius = 15) {
+  const D = hav(from.lat, from.lon, s.lat, s.lon) * 1000, bz = bearing(from.lat, from.lon, s.lat, s.lon), N = 60, kc = 0.87 / (2 * 6371000);
+  const pts = []; for (let i = 0; i <= N; i++) pts.push(dest(from.lat, from.lon, bz, D * i / N));
+  const ev = await elevs(pts);
+  const g0 = ev[0], eye = g0 + 1.7, base = s.elev != null && s.elev !== '' ? +s.elev : ev[N], top = base + s.h;
+  const gAt = x => { const f = Math.max(0, Math.min(N, x / D * N)), i = Math.floor(f), w = f - i; return i >= N ? ev[N] : ev[i] * (1 - w) + ev[i + 1] * w; };
+  const angT = Math.atan((top - eye - kc * D * D) / D);
+  let blk = null;
+  for (let i = 1; i < N; i++) { const x = D * i / N, a = Math.atan((ev[i] - eye - kc * x * x) / x); if (a > angT) { blk = {x, h: ev[i] - gAt(x), kind: 'relieve'}; break; } }
+  const res = {D, bz, ev, g0, eye, base, top, angT, gAt, blk, desn: Math.round(base - g0), els: null};
+  if (!wantBuildings || blk) return res;
+  const els = await osmCorridor(from, s, radius); res.els = els;
+  const [P] = enu(from.lat, from.lon), ux = Math.sin(rad(bz)), uy = Math.cos(rad(bz));
+  const [sx, sy] = P(s.lat, s.lon);
+  const polys = els.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 2).map(e => {
+    const pg = e.geometry.map(g => P(g.lat, g.lon)); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const [x, y] of pg) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return {pg, bb: [x0, x1, y0, y1], t: e.tags || {}, self: pip(sx, sy, pg)};
+  });
+  const trees = els.filter(e => e.type === 'node').map(e => ({p: P(e.lat, e.lon), t: e.tags || {}}));
+  const st = Math.max(4, D / 500);
+  for (let x = 8; x < D - 25; x += st) {
+    const px = ux * x, py = uy * x, g = gAt(x), lim = Math.tan(angT) * x + kc * x * x + eye;
+    for (const q of polys) {
+      if (q.self || px < q.bb[0] || px > q.bb[1] || py < q.bb[2] || py > q.bb[3] || !pip(px, py, q.pg)) continue;
+      const {h, est} = osmH(q.t); if (g + h > lim) { res.blk = {x, h, est, kind: q.t.building ? 'edificio' : 'arboleda', name: q.t.name}; return res; }
+    }
+    for (const tr of trees) { if (Math.hypot(tr.p[0] - px, tr.p[1] - py) < 4) { const {h} = osmH(tr.t); if (g + h > lim) { res.blk = {x, h, est: true, kind: 'árbol'}; return res; } } }
+  }
+  return res;
+}
+function losText(r, s) {
+  if (!r) return '';
+  const head = `Tu punto: ${Math.round(r.g0)} m · base del sujeto: ${Math.round(r.base)} m · desnivel ${r.desn > 0 ? '+' : ''}${r.desn} m. `;
+  if (!r.blk) return head + (r.els ? `Vía libre hasta ${esc(s.name.split(' (')[0])} según el relieve y OpenStreetMap (edificios y arboledas). Árboles sueltos, farolas o estatuas casi nunca están mapeados: confírmalo en Street View.` : 'El relieve no tapa la punta del sujeto.');
+  const b = r.blk;
+  return head + `Tapado: ${b.kind}${b.name ? ' «' + esc(b.name) + '»' : ''} a ${b.x < 1000 ? Math.round(b.x) + ' m' : nf(b.x / 1000) + ' km'}${b.kind !== 'relieve' ? `, de unos ${Math.round(b.h)} m${b.est ? ' (altura estimada)' : ''}` : ''}. Prueba otro punto, una altura de luna mayor o acércate.`;
+}
+const svUrl = (la, lo, az, alt) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${(+la).toFixed(6)},${(+lo).toFixed(6)}&heading=${Math.round(az)}&pitch=${Math.max(0, Math.round(alt))}&fov=35`;
+const NEED_WEB = 'Esta comprobación necesita internet directo: funciona en la app instalada (GitHub Pages), no dentro de Claude.';
+
+/* --- plan: obstáculos, Street View y vista 3D --- */
+$('lLos').addEventListener('click', async () => {
+  const s = subj(); if (!lastLuna || !s) { $('lLosR').textContent = 'Elige un sujeto y un momento válido.'; return; }
+  if (!ONLINE) { $('lLosR').textContent = NEED_WEB; return; }
+  $('lLosR').textContent = 'Comprobando relieve y edificios…';
+  try { const r = await losCheck({lat: lastLuna.res.la, lon: lastLuna.res.lo}, s); $('lLosR').innerHTML = losText(r, s); if (r.desn && !+$('lDesn').value) $('lLosR').innerHTML += ' <button type="button" class="sm" id="lUseD">Usar este desnivel</button>'; OBS.last = r; }
+  catch (e) { $('lLosR').textContent = 'No se pudo comprobar ahora (servicio ocupado). Inténtalo en un minuto.'; }
+});
+$('lLosR').addEventListener('click', e => { if (e.target.id === 'lUseD' && OBS.last) { $('lDesn').value = OBS.last.desn; drawLuna(); } });
+$('l3d').addEventListener('click', async () => {
+  const s = subj(); if (!lastLuna || !s) { $('lLosR').textContent = 'La vista simulada necesita un sujeto y un momento válido.'; return; }
+  if (!ONLINE) { $('lLosR').textContent = NEED_WEB; return; }
+  const c = cam(), hf = 2 * deg(Math.atan(c.sw / 2 / focal())), r = lastLuna.res;
+  const rad2 = Math.max(25, Math.min(350, r.dm * Math.tan(rad(Math.min(hf, 60) / 2)) * 1.15));
+  $('lLosR').textContent = 'Cargando relieve y edificios de OpenStreetMap…';
+  try {
+    const far = dest(s.lat, s.lon, r.az, 250), lc = await losCheck({lat: r.la, lon: r.lo}, s, false);
+    const els = await osmCorridor({lat: r.la, lon: r.lo}, {lat: far[0], lon: far[1]}, Math.round(rad2));
+    V3D.data = {from: {lat: r.la, lon: r.lo}, s, els, lc, key: r.d.getTime()};
+    drawLuna();
+    $('visor').scrollIntoView({behavior: 'smooth', block: 'start'});
+    $('lLosR').textContent = `Vista simulada con ${els.length} elementos de OpenStreetMap y el relieve. Los edificios sin altura en OSM se dibujan con una estimada; no aparecen árboles sueltos ni mobiliario urbano.`;
+  } catch (e) { $('lLosR').textContent = 'No se pudo cargar la vista ahora (servicio ocupado). Inténtalo en un minuto.'; }
+});
+const V3D = {data: null};
+function hull(P) {
+  P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); if (P.length < 3) return P;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+// capa SVG de edificios para el visor
+function build3d(r, k, hy, cx, hf) {
+  const D3 = V3D.data; if (!D3 || !r || Math.abs(D3.from.lat - r.la) > 1e-4 || Math.abs(D3.from.lon - r.lo) > 1e-4) return null;
+  const {lc, els, s} = D3, [P] = enu(D3.from.lat, D3.from.lon), kc = 0.87 / (2 * 6371000), eye = lc.eye;
+  const [sx, sy] = P(s.lat, s.lon);
+  const proj = (x, y, z) => { const d = Math.hypot(x, y); if (d < 3) return null; const az = (deg(Math.atan2(x, y)) + 360) % 360, da = ((az - r.az + 540) % 360) - 180; if (Math.abs(da) > hf / 2 + 6) return null; const along = d * Math.cos(rad(da)); const g = lc.gAt(Math.max(0, along)); return {x: cx + da * k, yb: hy - deg(Math.atan((g - eye - kc * d * d) / d)) * k, yt: hy - deg(Math.atan((g + z - eye - kc * d * d) / d)) * k, d}; };
+  const shapes = []; let found = false;
+  for (const e of els) {
+    if (e.type !== 'way' || !e.geometry || e.geometry.length < 3) continue;
+    const pg = e.geometry.map(g => P(g.lat, g.lon)), {h} = osmH(e.tags || {}), self = pip(sx, sy, pg), hh = self ? s.h : h;
+    const pr = pg.map(([x, y]) => proj(x, y, hh)); if (pr.some(p => !p)) continue;
+    const md = Math.min(...pr.map(p => p.d)); if (self) found = true;
+    const hp = hull(pr.flatMap(p => [[p.x, p.yt], [p.x, p.yb]]));
+    const dd = 'M' + hp.map(q => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('L') + 'Z';
+    shapes.push({md, self, d: dd});
+  }
+  shapes.sort((a, b) => b.md - a.md);
+  const svg = shapes.map(q => { const f = Math.max(0.15, Math.min(1, q.md / 3000)); const c = Math.round(3 + 28 * f); return `<path d="${q.d}" fill="rgb(${c},${c + 2},${c + 12})"${q.self ? ' stroke="#42CFFC" stroke-width="1.5"' : ''}/>`; }).join('');
+  return {svg, found, n: shapes.length};
+}
+
+/* --- buscador: obstáculos por resultado, Street View, Google Earth y aviso de distancia --- */
+async function busLos(i) {
+  const r = BUS.res[i], s = BUS.s, el = document.querySelector(`[data-lr="${i}"]`); if (!r || !el) return;
+  if (!ONLINE) { el.textContent = NEED_WEB; return; }
+  const from = BUS.fijo ? BUS.me : {lat: r.la, lon: r.lo};
+  el.textContent = 'Comprobando…';
+  try { const x = await losCheck(from, s); r.los = x.blk ? 'bloq' : 'ok'; el.innerHTML = losText(x, s); el.className = 'cap ' + (x.blk ? 'bad' : 'good'); }
+  catch (e) { el.textContent = 'No se pudo comprobar ahora.'; }
+}
+$('bRes').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.bo) busLos(+b.dataset.bo);
+  else if (b.dataset.bk) {
+    const r = BUS.res[+b.dataset.bk], s = BUS.s, from = BUS.fijo ? BUS.me : {lat: r.la, lon: r.lo}, tz = s.tz || zoneFor(s);
+    const p = {kind: 'plan', type: 'luna', title: `${BUS.body === 'Sun' ? 'Sol' : 'Luna'} sobre ${s.name}`, t: r.d.toISOString(), lat: +(+from.lat).toFixed(5), lon: +(+from.lon).toFixed(5), tz, note: `${tf(tz)(r.d)}: azimut ${nf(r.az)}°, altura ${nf(r.alt)}°.`,
+      luna: {sname: s.name, slat: s.lat, slon: s.lon, az: +r.az.toFixed(2), dm: Math.round(hav(from.lat, from.lon, s.lat, s.lon) * 1000), sunaz: +hor('Sun', r.d, new A.Observer(from.lat, from.lon, 0)).az.toFixed(1), malt: +r.alt.toFixed(2)}};
+    const ok = await saveFile('vista-' + p.t.slice(0, 10) + '.kml', kml(p), 'application/vnd.google-earth.kml+xml'); $('bMsg').textContent = ok ? 'Abre el archivo con Google Earth: verás la vista en 3D desde el punto de disparo.' : 'No se pudo descargar.';
+  } else if (b.id === 'bAll') {
+    b.disabled = true; const n = Math.min(BUS.res.length, 25);
+    for (let i = 0; i < n; i++) { await busLos(i); await new Promise(rr => setTimeout(rr, 1200)); }
+    b.disabled = false; $('bMsg').textContent = `Comprobadas las ${n} primeras.`;
+  }
+});
 
 /* ================= navegación ================= */
 const VIEWS = {

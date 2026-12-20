@@ -111,3 +111,5 @@ dt{color:var(--mute);font-size:14px}dd{margin:0;font-weight:600}
 #mProf{width:100%;display:block;background:var(--panel);border-radius:6px;margin-top:6px}
 #mProf:empty{display:none}
 #poDial{width:100%;max-width:280px;display:block;margin:0 auto}
+.cap.good{color:#2DECC1}.cap.bad{color:#ff9aa5}
+#mQr button{text-align:left}
