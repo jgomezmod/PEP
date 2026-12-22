@@ -1029,7 +1029,7 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '5.7';
+const VER = '6.0';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -1991,6 +1991,7 @@ function mapModeUI() {
   for (const b of $('mMode').children) b.classList.toggle('on', b.dataset.mm === (MP.mode || 'me'));
   const ms = items('subj').find(x => x.id === 'u-mapsubj');
   $('mSubBox').hidden = !(MP.mode === 'sub' || (MP.subEdit && ms && prefs.subj === 'u-mapsubj'));
+  $('wUse').hidden = !prefs.wizBack;
   if (ms && !$('mSubBox').hidden && prefs.subj === 'u-mapsubj') {
     if (document.activeElement !== $('mSh')) $('mSh').value = ms.h;
     if (document.activeElement !== $('mSn') && !$('mSn').value) $('mSn').value = ms.name === 'Sujeto del mapa' ? '' : ms.name;
@@ -2084,6 +2085,7 @@ const IC = {
   back: '<path d="M15 18l-6-6 6-6"/>', prev: '<path d="M15 18l-6-6 6-6"/>', next: '<path d="M9 18l6-6-6-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   ar: '<path d="M3 8V4h4M21 8V4h-4M3 16v4h4M21 16v4h-4"/><circle cx="12" cy="12" r="3.5"/>',
+  wand: '<path d="M4 20L15 9"/><path d="M13 7l4 4"/><path d="M17 3v3M15.5 4.5h3M20 8v2M19 9h2M9 3v2M8 4h2"/>',
   plan: '<circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
   load: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', save: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
@@ -2136,7 +2138,7 @@ $('gearChip').addEventListener('click', () => { $('gear').hidden = !$('gear').hi
 $('gear').addEventListener('input', gearChipUI); $('gear').addEventListener('change', gearChipUI);
 document.addEventListener('pointerdown', e => { if (!$('gear').hidden && !e.target.closest('#gear,#gearChip')) $('gear').hidden = true; });
 /* menú Más */
-const MAS = [['calendario', 'cal', 'Calendario'], ['efemerides', 'sky', 'Sol y luna del día'], ['ra', 'ar', 'Visor RA'], ['buscar', 'search', 'Buscador'], ['luna', 'plan', 'Plan detallado'], ['exposicion', 'expo', 'Exposición'], ['pdc', 'dof', 'Profundidad de campo'], ['campo', 'fov', 'Campo de visión'], ['timelapse', 'tl', 'Timelapse'], ['trazas', 'trails', 'Trazas y polar'], ['planes', 'list', 'Mis planes'], ['equipo', 'camera', 'Equipo'], ['lugares', 'home', 'Lugares'], ['sujetos', 'target', 'Puntos de interés']];
+const MAS = [['wizard', 'wand', 'Asistente'], ['calendario', 'cal', 'Calendario'], ['efemerides', 'sky', 'Sol y luna del día'], ['ra', 'ar', 'Visor RA'], ['buscar', 'search', 'Buscador'], ['luna', 'plan', 'Plan detallado'], ['exposicion', 'expo', 'Exposición'], ['pdc', 'dof', 'Profundidad de campo'], ['campo', 'fov', 'Campo de visión'], ['timelapse', 'tl', 'Timelapse'], ['trazas', 'trails', 'Trazas y polar'], ['planes', 'list', 'Mis planes'], ['equipo', 'camera', 'Equipo'], ['lugares', 'home', 'Lugares'], ['sujetos', 'target', 'Puntos de interés']];
 $('masGrid').innerHTML = MAS.map(([h, i, n]) => `<a href="#${h}" data-ic="${i}" data-l="${n}"></a>`).join('');
 /* volver */
 const NAV = [];
@@ -2328,6 +2330,500 @@ function mapThumb() {
 }
 $('mThumbB').addEventListener('click', () => { location.hash = 'luna'; });
 
+/* ================= v6.0: ASISTENTE DE FOTO (Photo Wizard) ================= */
+const KC = 0.87 / (2 * 6371000);
+const WZ = {run: 0, busy: false, res: null, log: [], map: null, lay: null, ov: null};
+function wz() { if (!prefs.wiz || typeof prefs.wiz !== 'object') prefs.wiz = {}; const w = prefs.wiz; w.step = w.step || 1; w.cat = w.cat || 'llena'; w.enc = w.enc || 'apoyada'; return w; }
+const WCAT = [['llena', 'moon', 'Luna llena'], ['eclipse', 'ecl', 'Eclipses'], ['meteoros', 'met', 'Meteoros'], ['vialactea', 'mw', 'Vía Láctea'], ['libre', 'sun', 'Sol o luna']];
+const wDs = (d, tz) => d.toLocaleDateString('sv-SE', {timeZone: tz});
+const wD = (d, tz) => d.toLocaleDateString('es-ES', {timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
+const wAdd = (ds, n) => { const d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function wSubj() { const w = wz(); return w.subj ? items('subj').find(s => s.id === w.subj) || null : null; }
+function wEvList(cat) {
+  const now = Date.now() - 864e5, L = plnEvents().filter(e => e.d.getTime() > now);
+  if (cat === 'llena') return L.filter(e => e.cat === 'llena' || e.cat === 'super').slice(0, 14);
+  if (cat === 'eclipse') return L.filter(e => e.cat === 'eclipse').slice(0, 10);
+  if (cat === 'meteoros') return L.filter(e => e.cat === 'meteoros').slice(0, 10);
+  if (cat === 'vialactea') return L.filter(e => e.cat === 'vialactea').slice(0, 14);
+  return [];
+}
+// convierte la elección del paso 1 en un "evento" concreto
+function wEvent() {
+  const w = wz(), e = w.ev; if (!e) return null;
+  return e;
+}
+function wPickEvent(cat, ev, opt) {
+  const w = wz(), tz = place().tz;
+  if (cat === 'llena') {
+    const local = +ev.d.toLocaleString('en-US', {timeZone: tz, hour: 'numeric', hour12: false}), day = wDs(ev.d, tz);
+    const rise = local < 12 ? wAdd(day, -1) : day, set = local < 12 ? day : wAdd(day, 1);
+    w.ev = opt === 'set' ? {kind: 'moon', mode: 'set', date: set, title: `${ev.title} · puesta al amanecer`} : opt === 'rise2' ? {kind: 'moon', mode: 'rise', date: set, title: `${ev.title} · salida (noche siguiente)`} : {kind: 'moon', mode: 'rise', date: rise, title: `${ev.title} · salida al anochecer`};
+  } else if (cat === 'eclipse') w.ev = {kind: 'ecl', evT: ev.d.getTime(), body: ev.body, title: ev.title, date: wDs(ev.d, tz), fase: opt};
+  else if (cat === 'meteoros') w.ev = {kind: 'met', evT: ev.d.getTime(), title: ev.title, date: wDs(new Date(ev.d.getTime() - 12 * 36e5), tz)};
+  else if (cat === 'vialactea') w.ev = {kind: 'mw', title: 'Vía Láctea', date: wDs(new Date(ev.d.getTime() - 12 * 36e5), tz), best: ev.d.getTime()};
+  savePrefs();
+}
+/* ---------- pintar el asistente ---------- */
+function drawWiz() {
+  const w = wz(), st = w.step, names = ['Qué', 'Sujeto', 'Equipo', 'Buscar', 'Resultado'];
+  $('wSteps').innerHTML = names.map((n, i) => `<button type="button" data-ws="${i + 1}" class="${i + 1 === st ? 'on' : i + 1 < st ? 'done' : ''}"${i + 1 > st + (st === 4 && WZ.res ? 1 : 0) ? ' disabled' : ''}><i>${i + 1}</i>${n}</button>`).join('');
+  $('wPrev').hidden = st === 1; $('wNext').hidden = st >= 4;
+  $('wNext').textContent = st === 3 ? 'Buscar el mejor sitio' : 'Siguiente';
+  const B = $('wBody');
+  if (st === 1) B.innerHTML = wStep1(); else if (st === 2) B.innerHTML = wStep2(); else if (st === 3) B.innerHTML = wStep3(); else if (st === 4) B.innerHTML = wStep4(); else B.innerHTML = wStep5();
+  if (st === 5) setTimeout(wMap, 30);
+  wCheck();
+}
+function wCheck() {
+  const w = wz(), st = w.step; let ok = true, why = '';
+  if (st === 1) { ok = !!w.ev; why = 'Elige qué quieres fotografiar.'; if (w.cat === 'libre') ok = !!(w.ev && w.ev.date); }
+  if (st === 2) { const t = w.ev && w.ev.kind; ok = !!wSubj() || ((t === 'mw' || t === 'met') && w.subj === ''); why = 'Elige un sujeto.'; }
+  if (st === 3) { ok = (w.cams || []).length > 0 && (w.lenses || []).length > 0; why = 'Marca al menos una cámara y un objetivo.'; }
+  $('wNext').disabled = !ok; $('wHint').textContent = ok ? '' : why;
+}
+function wStep1() {
+  const w = wz(), tz = place().tz, T = tf(tz);
+  let h = `<h3>¿Qué quieres fotografiar?</h3><div class="seg wcat">${WCAT.map(([c, , n]) => `<button type="button" data-wc="${c}" class="${w.cat === c ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  if (w.cat === 'libre') {
+    const e = w.ev && w.ev.free ? w.ev : {kind: 'moon', mode: 'rise', date: wDs(new Date(), tz), free: 1};
+    h += `<div class="row"><label>Astro<select id="wfB"><option value="moon"${e.kind === 'moon' ? ' selected' : ''}>Luna</option><option value="sun"${e.kind === 'sun' ? ' selected' : ''}>Sol</option></select></label><label>Momento<select id="wfM"><option value="rise"${e.mode === 'rise' ? ' selected' : ''}>Salida</option><option value="set"${e.mode === 'set' ? ' selected' : ''}>Puesta</option></select></label></div><label>Fecha<input id="wfD" type="date" value="${e.date}"></label>`;
+  } else {
+    const L = wEvList(w.cat);
+    h += `<ul class="wlist">${L.map((e, i) => {
+      const sel = w.ev && !w.ev.free && Math.abs((w.ev.evT || 0) - e.d.getTime()) < 864e5 * 2 || (w.ev && w.cat === 'llena' && w.ev.kind === 'moon' && w.ev.title && w.ev.title.startsWith(e.title) && Math.abs(new Date(w.ev.date) - e.d) < 3 * 864e5);
+      const lo = +e.d.toLocaleString('en-US', {timeZone: tz, hour: 'numeric', hour12: false}), dy = wDs(e.d, tz), r1 = lo < 12 ? wAdd(dy, -1) : dy, r2 = lo < 12 ? dy : wAdd(dy, 1), Dd = x => new Date(x + 'T12:00:00Z').toLocaleDateString('es-ES', {timeZone: 'UTC', weekday: 'short', day: 'numeric'});
+      const on = (m, dt) => sel && w.ev.mode === m && w.ev.date === dt ? 'on' : '';
+      const sub = w.cat === 'llena' ? `<div class="wopt"><button type="button" data-we="${i}" data-wo="rise" class="${on('rise', r1)}">Salida ${Dd(r1)}</button><button type="button" data-we="${i}" data-wo="set" class="${on('set', r2)}">Puesta ${Dd(r2)} al amanecer</button><button type="button" data-we="${i}" data-wo="rise2" class="${on('rise', r2)}">Salida ${Dd(r2)}</button></div>`
+        : w.cat === 'eclipse' ? `<div class="wopt">${e.ph.map((p, k) => `<button type="button" data-we="${i}" data-wo="${k}" class="${sel && +w.ev.fase === k ? 'on' : ''}">${p[0]} ${T(p[1])}</button>`).join('')}</div>`
+        : `<div class="wopt"><button type="button" data-we="${i}" data-wo="x" class="${sel ? 'on' : ''}">Elegir</button></div>`;
+      return `<li class="${sel ? 'sel' : ''}${e.dim ? ' dim' : ''}"><b>${wD(e.d, tz)} · ${esc(e.title)}</b><small>${(e.det || '').replace(/<[^>]+>/g, '').slice(0, 170)}${e.dim ? ' · poco visible desde aquí' : ''}</small>${sub}</li>`;
+    }).join('') || '<li>No hay eventos próximos de este tipo.</li>'}</ul>`;
+  }
+  if (w.ev && (w.ev.kind === 'moon' || w.ev.kind === 'sun' || w.ev.kind === 'ecl')) h += `<label>Composición<select id="wEnc"><option value="apoyada"${w.enc === 'apoyada' ? ' selected' : ''}>${w.ev.kind === 'sun' ? 'Sol apoyado' : 'Luna apoyada'} en la punta del sujeto</option><option value="centro"${w.enc === 'centro' ? ' selected' : ''}>Centrada en la punta (detrás del sujeto)</option></select></label>`;
+  if (w.ev) h += `<p class="wsel">Elegido: <b>${esc(w.ev.title || '')}</b>${w.ev.date ? ' · ' + wD(new Date(w.ev.date + 'T12:00:00Z'), 'UTC') : ''}</p>`;
+  return h;
+}
+function wStep2() {
+  const w = wz(), p = place(), t = w.ev && w.ev.kind, s = wSubj();
+  const km = q => isFinite(p.lat) ? hav(p.lat, p.lon, q.lat, q.lon) : 0;
+  const ss = items('subj').filter(q => q.id !== 'u-mapsubj').map(q => [q, km(q)]).sort((a, b) => a[1] - b[1]).slice(0, 40);
+  let h = `<h3>¿Cuál es el sujeto?</h3><p class="cap">El punto sobre el que quieres ${t === 'mw' ? 'la Vía Láctea' : t === 'met' ? 'los meteoros' : t === 'sun' ? 'el sol' : 'la luna'}: una torre, una iglesia, un árbol, una cima…</p>`;
+  h += `<div class="wact"><button type="button" class="tb sm" id="wMapS" data-ic="pin" data-l="Marcar en el mapa"></button><button type="button" class="tb sm" id="wPoi" data-ic="search" data-l="Buscar lugares cerca"></button></div>`;
+  if (WZ.poi) h += `<p class="cap">${esc(ovMsg)}</p><ul class="wlist">${ovRes.slice(0, 20).map((o, i) => `<li><b>${esc(o.name)}</b><small>${o.lab} · ${o.shape === 'pico' ? Math.round(o.elev) + ' m' : (o.est ? '≈' : '') + Math.round(o.h) + ' m de alto'} · a ${nf(o.km)} km</small><div class="wopt"><button type="button" data-wpoi="${i}">Elegir</button></div></li>`).join('')}</ul>`;
+  if (s) h += `<div class="wcard"><b>${esc(s.name)}</b><div class="row2"><label class="mini">Altura del sujeto (m)<input id="wSh" type="number" min="1" step="1" value="${s.h}"></label><a class="tb sm" href="https://www.google.com/search?q=${encodeURIComponent('qué altura tiene ' + s.name)}" target="_blank" rel="noopener" data-ic="search" data-l="Google"></a></div><small>Revisa la altura: de ella depende la distancia exacta del punto de disparo.</small></div>`;
+  h += `<ul class="wlist">${(t === 'mw' || t === 'met') ? `<li class="${w.subj === '' ? 'sel' : ''}"><b>Sin sujeto</b><small>Solo el cielo; te doy horas y ajustes desde tu lugar.</small><div class="wopt"><button type="button" data-wsu="">Elegir</button></div></li>` : ''}${ss.map(([q, k]) => `<li class="${s && s.id === q.id ? 'sel' : ''}"><b>${esc(q.name)}</b><small>${q.h} m${q.elev != null ? ` · base a ${Math.round(q.elev)} m` : ''} · a ${nf(k)} km</small><div class="wopt"><button type="button" data-wsu="${esc(q.id)}">${s && s.id === q.id ? 'Elegido' : 'Elegir'}</button></div></li>`).join('')}</ul>`;
+  return h;
+}
+function wStep3() {
+  const w = wz();
+  if (!w.cams) w.cams = [prefs.cam || items('cam')[0].id]; if (!w.lenses) w.lenses = [prefs.lens || items('lens')[0].id];
+  return `<h3>¿Qué equipo vas a llevar?</h3><p class="cap">Marca todo lo que lleves: elegiré la combinación que mejor encuadre el sujeto y ${w.ev && w.ev.kind === 'sun' ? 'el sol' : 'la luna'}.</p>
+  <h4>Cámaras</h4><ul class="wchk">${items('cam').map(c => `<li><label><input type="checkbox" data-wcam="${esc(c.id)}"${w.cams.includes(c.id) ? ' checked' : ''}> ${esc(c.name)} <small>sensor ${c.sw}×${c.sh} mm · ×${nf(crop(c))}</small></label></li>`).join('')}</ul>
+  <h4>Objetivos</h4><ul class="wchk">${items('lens').map(l => `<li><label><input type="checkbox" data-wlens="${esc(l.id)}"${w.lenses.includes(l.id) ? ' checked' : ''}> ${esc(l.name)} <small>${l.fmin === l.fmax ? l.fmin : l.fmin + '–' + l.fmax} mm · f/${l.nw}</small></label></li>`).join('')}</ul>
+  <p class="cap">¿Te falta algo? Añádelo en <a href="#equipo">Tu equipo</a>.</p>`;
+}
+function wStep4() {
+  const w = wz(), s = wSubj();
+  return `<h3>Buscando el mejor sitio</h3><p class="cap">${esc(w.ev ? w.ev.title : '')}${s ? ' · ' + esc(s.name) : ''}</p><ol class="wlog" id="wLog">${WZ.log.map(x => `<li class="${x[0]}">${x[1]}</li>`).join('')}</ol>${WZ.busy ? '<p class="cap">Puede tardar entre 20 y 60 segundos.</p>' : WZ.err ? `<p class="cap bad">${esc(WZ.err)}</p><button type="button" class="btn" id="wRetry">Reintentar</button>` : ''}`;
+}
+/* ---------- paso 5: resultados ---------- */
+function wStep5() {
+  const R = WZ.res; if (!R) return '<p>Sin resultados todavía.</p>';
+  const w = wz(), s = R.s;
+  if (!R.cands.length) return `<h3>No he encontrado un buen sitio</h3><p>${esc(R.why || 'Ningún punto cumple las condiciones.')}</p><p class="cap">Prueba con otra fecha, la otra composición, otro sujeto o un objetivo más largo.</p>`;
+  let h = `<h3>Los mejores puntos de disparo</h3><p class="cap">${esc(R.title)}${s ? ' · ' + esc(s.name) : ''}. ${R.cands.length} opciones ordenadas por puntuación.</p><div id="wMap"></div>`;
+  h += R.cands.map((c, i) => wCard(c, i, R)).join('');
+  h += `<p class="cap">Comprobado con el modelo de elevación del terreno (Copernicus, 90 m) y los edificios, arboledas, torres, caminos y agua de OpenStreetMap. Árboles sueltos, farolas, vallas u obras recientes pueden no estar mapeados: revisa Street View o la Vista 3D y llega con margen.</p>`;
+  return h;
+}
+function wCard(c, i, R) {
+  const tz = R.tz, T = tf(tz), s = R.s, st = c.set, star = '★'.repeat(Math.max(1, Math.round(c.score / 20)));
+  const deN = n => n.startsWith('el ') ? 'del ' + n.slice(3) : 'de ' + n, acc = c.road ? (c.road.d < 8 ? `En ${esc(c.road.name)}` : `A ${Math.round(c.road.d)} m ${esc(deN(c.road.name))}`) : 'Sin calles ni caminos mapeados cerca: comprueba el acceso';
+  return `<article class="wres${i === 0 ? ' best' : ''}"><header><b>Opción ${i + 1}</b><span class="wsc">${star} ${Math.round(c.score)}/100</span></header>
+  <dl>
+  <dt>Cuándo</dt><dd><b>${wD(c.d, tz)} · ${T(c.d)}</b>${c.win ? ` · ventana de ~${c.win}` : ''}. Llega a las ${T(new Date(c.d.getTime() - 45 * 6e4))}.</dd>
+  <dt>Dónde</dt><dd>${s ? `<b>${c.la.toFixed(5)}, ${c.lo.toFixed(5)}</b>${c.addr ? ' · ' + esc(c.addr) : ''}<br>${acc}. A ${c.dm < 1000 ? Math.round(c.dm) + ' m' : nf(c.dm / 1000) + ' km'} del sujeto, mirando a ${Math.round(c.caz)}°${c.g != null ? ` · tú a ${Math.round(c.g)} m, base del sujeto a ${Math.round(R.base)} m` : ''}.` : `Desde ${esc(place().name)}, mirando a ${Math.round(c.caz)}°. Busca un sitio oscuro, lejos de las luces de la ciudad.`}</dd>
+  ${s ? `<dt>Visibilidad</dt><dd>${c.vis >= 0.98 ? '<b class="good">Sujeto entero a la vista</b>' : c.vis > 0 ? `<b class="${c.vis > 0.6 ? 'good' : 'bad'}">Se ve el ${Math.round(c.vis * 100)} % superior del sujeto</b>` : '<b class="bad">Tapado</b>'}${c.blk ? ` (${esc(c.blk)})` : ''}. ${c.bgTxt}</dd>` : ''}
+  <dt>Cielo</dt><dd>${esc(c.sky)}${c.cloud != null ? ` · nubes previstas: <b>${c.cloud} %</b>` : R.cloudNote ? ' · ' + esc(R.cloudNote) : ''}</dd>
+  <dt>Equipo</dt><dd>${esc(st.gear)}</dd>
+  <dt>Ajustes</dt><dd>${esc(st.expo)}</dd>
+  <dt>Consejos</dt><dd>${esc(st.tips)}</dd>
+  </dl>
+  <div class="acts"><button type="button" class="tb sm" data-wload="${i}" data-ic="plan" data-l="Al planificador"></button><button type="button" class="tb sm" data-wsave="${i}" data-ic="save" data-l="Guardar"></button><a class="tb sm" href="https://www.google.com/maps/dir/?api=1&destination=${c.la.toFixed(6)},${c.lo.toFixed(6)}" target="_blank" rel="noopener" data-ic="map" data-l="Cómo llegar"></a><a class="tb sm" href="${esc(svUrl(c.la, c.lo, c.caz, Math.max(0, c.alt)))}" target="_blank" rel="noopener" data-ic="street" data-l="Street View"></a><button type="button" class="tb sm" data-wlink="${i}" data-ic="link" data-l="Enlace"></button></div></article>`;
+}
+function wMap() {
+  const R = WZ.res; if (!R || !R.cands.length || !$('wMap')) return;
+  if (WZ.map) { try { WZ.map.remove(); } catch (e) {} WZ.map = null; }
+  WZ.map = L.map('wMap', {zoomControl: false, attributionControl: true});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(WZ.map);
+  const b = [];
+  if (R.s) { L.circleMarker([R.s.lat, R.s.lon], {radius: 7, color: '#fff', fillColor: '#FC3C4B', fillOpacity: 1, weight: 2}).bindTooltip(R.s.name).addTo(WZ.map); b.push([R.s.lat, R.s.lon]); }
+  R.cands.forEach((c, i) => {
+    if (R.s) L.polyline([[c.la, c.lo], [R.s.lat, R.s.lon]], {color: i === 0 ? '#2DECC1' : '#A883F2', weight: i === 0 ? 4 : 2, opacity: .9}).addTo(WZ.map);
+    L.marker([c.la, c.lo], {icon: L.divIcon({className: 'wnum', html: `<b>${i + 1}</b>`, iconSize: [26, 26]})}).addTo(WZ.map);
+    b.push([c.la, c.lo]);
+  });
+  WZ.map.fitBounds(b, {padding: [30, 30], maxZoom: 16});
+}
+/* ---------- geometría ---------- */
+function wDist(H, topAng) { const tt = Math.tan(rad(topAng)); return H > 0 && topAng > 0.02 ? (-tt + Math.sqrt(tt * tt + 4 * KC * H)) / (2 * KC) : NaN; }
+function wTopAt(H, d) { return deg(Math.atan((H - KC * d * d) / d)); }
+async function wElev(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i += 100) { const e = await elevs(pts.slice(i, i + 100)); out.push(...e); }
+  return out;
+}
+function wLog(cls, txt, upd) {
+  if (upd && WZ.log.length) WZ.log[WZ.log.length - 1] = [cls, txt]; else WZ.log.push([cls, txt]);
+  if (cur === 'wizard' && $('wLog')) $('wLog').innerHTML = WZ.log.map(x => `<li class="${x[0]}">${x[1]}</li>`).join('');
+}
+// momentos candidatos según el evento
+function wMoments(ev, s, tz) {
+  const out = [];
+  if (ev.kind === 'moon' || ev.kind === 'sun') {
+    const body = ev.kind === 'sun' ? 'Sun' : 'Moon', tr = track({...s, tz}, body, ev.mode, ev.date); if (!tr) return {out, body};
+    const ALTW = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 12, 14];
+    for (const a of ALTW) { const m = at(tr, a); if (m) out.push({...m, body, r: radOf(body, m.dist), tr}); }
+    return {out, body, tr};
+  }
+  if (ev.kind === 'ecl') {
+    const e = plnEvents().find(x => x.cat === 'eclipse' && Math.abs(x.d.getTime() - ev.evT) < 864e5); if (!e) return {out, body: ev.body};
+    const o = new A.Observer(s.lat, s.lon, 30), phs = ev.fase != null && e.ph[ev.fase] ? [e.ph[ev.fase]] : e.ph;
+    for (const [n, d] of phs) { const h = hor(e.body, d, o); if (h.alt > 0.3) out.push({d, ...h, body: e.body, r: radOf(e.body, h.dist), phase: n}); }
+    return {out, body: e.body};
+  }
+  // Vía Láctea y meteoros: el núcleo/radiante a lo largo de la noche, con el sujeto como primer plano
+  const o = new A.Observer(s.lat, s.lon, 30), noon = new Date(midnight(ev.date, tz).getTime() + 12 * 36e5);
+  let ra = 17.761, dec = -29.008;
+  if (ev.kind === 'met') { const e = plnEvents().find(x => x.cat === 'meteoros' && Math.abs(x.d.getTime() - ev.evT) < 864e5); if (e) { ra = e.ra / 15; dec = e.dec; } }
+  for (let m = 0; m <= 1440; m += 30) {
+    const d = new Date(noon.getTime() + m * 6e4), g = A.Horizon(d, o, ra, dec, 'normal'), sa = hor('Sun', d, o).alt;
+    if (sa > -18 || g.altitude < 12) continue;
+    const mo = hor('Moon', d, o), dark = mo.alt < 0 || A.Illumination('Moon', d).phase_fraction < 0.25;
+    out.push({d, alt: g.altitude, az: g.azimuth, r: 0, body: null, dark});
+  }
+  return {out, body: null};
+}
+/* ---------- la búsqueda ---------- */
+async function wSearch() {
+  const w = wz(), ev = w.ev, s0 = wSubj(), run = ++WZ.run;
+  WZ.busy = true; WZ.err = ''; WZ.res = null; WZ.log = []; drawWiz();
+  const alive = () => run === WZ.run;
+  try {
+    if (!ONLINE) throw new Error('Para buscar puntos de disparo hace falta internet directo: funciona en la app instalada, no dentro de Claude.');
+    const p = place(), s = s0 ? {...s0} : null, tz = s ? zoneFor(s) : p.tz;
+    const cams = items('cam').filter(c => (w.cams || []).includes(c.id)), lenses = items('lens').filter(l => (w.lenses || []).includes(l.id));
+    // sin sujeto (Vía Láctea / meteoros): solo horas y ajustes
+    if (!s) {
+      const mm = wMoments(ev, {lat: p.lat, lon: p.lon}, tz).out.filter(x => x.dark);
+      const best = mm.sort((a, b) => b.alt - a.alt)[0];
+      if (!best) throw new Error('Esa noche no hay una ventana oscura con el núcleo o el radiante bien alto.');
+      const c = {d: best.d, alt: best.alt, az: best.az, caz: best.az, la: p.lat, lo: p.lon, dm: 0, vis: 1, bgTxt: '', score: 80};
+      c.sky = `${luz(hor('Sun', best.d, new A.Observer(p.lat, p.lon, 30)).alt)} · ${ev.kind === 'mw' ? 'núcleo' : 'radiante'} a ${Math.round(best.alt)}° de altura, azimut ${Math.round(best.az)}°`;
+      c.set = wSettings(ev, c, cams, lenses, null);
+      WZ.res = {s: null, tz, title: ev.title, cands: [c], base: 0};
+      await wWeather(WZ.res, p.lat, p.lon);
+      wLog('ok', 'Hecho: sin sujeto, te doy la mejor hora y los ajustes desde tu lugar.');
+      return wDone(run);
+    }
+    wLog('run', '1/7 · Calculando la posición del astro y los puntos candidatos…');
+    const M = wMoments(ev, s, tz);
+    if (!M.out.length) throw new Error(ev.kind === 'ecl' ? 'En esa fase el astro está bajo el horizonte desde aquí.' : 'Ese día el astro no sale lo bastante sobre el horizonte.');
+    if (s.elev == null || s.elev === '') { const [e0] = await elevs([[s.lat, s.lon]]); s.elev = e0; }
+    const base = +s.elev;
+    // geometría: para cada momento, la distancia a la que el astro queda sobre la punta
+    let C = [];
+    for (const m of M.out) {
+      if (ev.kind === 'mw' || ev.kind === 'met') { for (const tg of [3, 6, 10]) C.push({...m, tgt: tg, kindg: 'fg'}); }
+      else if (ev.kind === 'ecl') { for (const off of [0, 1, 2.5]) C.push({...m, tgt: (w.enc === 'apoyada' ? m.alt - m.r : m.alt) - off, off}); }
+      else C.push({...m, tgt: w.enc === 'apoyada' ? m.alt - m.r : m.alt});
+    }
+    C = C.filter(c => c.tgt > 0.05 && c.tgt < 30);
+    if (!C.length) throw new Error(M.out.every(m => m.alt > 30) ? `En ese momento el astro está muy alto (${Math.round(Math.min(...M.out.map(m => m.alt)))}°) para ponerlo sobre el sujeto: elige otra fase u otra fecha.` : 'El astro está demasiado bajo en esos momentos.');
+    const place2 = (c, desn) => { const H = s.h + desn, d = wDist(H, c.tgt); if (!(d > 40 && d < 30000)) return null; const [la, lo] = dest(s.lat, s.lon, (c.az + 180) % 360, d); return {la, lo, dm: d}; };
+    C.forEach(c => { c.p = place2(c, 0); }); C = C.filter(c => c.p);
+    if (!C.length) throw new Error('Con esa altura de sujeto no hay ningún punto entre 40 m y 30 km que encaje.');
+    wLog('run', `2/7 · Midiendo el terreno en ${C.length} puntos candidatos…`);
+    for (let it = 0; it < 2; it++) {
+      const g = await wElev(C.map(c => [c.p.la, c.p.lo])); if (!alive()) return;
+      C.forEach((c, i) => { c.g = g[i]; const np = place2(c, base - (g[i] + 1.6)); if (np) c.p = np; else c.dead = 1; });
+      C = C.filter(c => !c.dead);
+    }
+    { const g = await wElev(C.map(c => [c.p.la, c.p.lo])); C.forEach((c, i) => { c.g = g[i]; }); }
+    // encaje con el equipo
+    C.forEach(c => { c.lf = wLensFit(c, s, base, cams, lenses, ev); });
+    C = C.filter(c => c.lf.ok);
+    if (!C.length) throw new Error('Con tus objetivos no cabe bien el sujeto junto al astro en ningún punto: prueba con un objetivo más angular o la composición centrada.');
+    wLog('ok', `2/7 · ${C.length} puntos candidatos con terreno medido.`, true);
+    // relieve en la línea de tiro y horizonte de fondo
+    wLog('run', '3/7 · Comprobando el relieve entre cada punto y el sujeto, y las montañas del fondo…');
+    await wTerrain(C, s, base); if (!alive()) return;
+    C.forEach(c => { c.pre = 0.45 * c.tvis + 0.3 * c.bg + 0.25 * c.lf.sc; });
+    C.sort((a, b) => b.pre - a.pre);
+    const top = []; for (const c of C) { if (c.tvis < 0.5 || c.bg < 0.3) continue; if (top.some(x => hav(x.p.la, x.p.lo, c.p.la, c.p.lo) < 0.12)) continue; top.push(c); if (top.length >= 10) break; }
+    if (!top.length) { const b = C[0]; throw new Error(b && b.bg < 0.3 ? `Las montañas del fondo tapan ${ev.kind === 'sun' ? 'el sol' : 'la luna'} a esas alturas: prueba la composición centrada, otra fecha o la puesta.` : 'El relieve tapa el sujeto desde todos los puntos posibles.'); }
+    wLog('ok', `3/7 · ${top.length} zonas con el sujeto y el cielo a la vista según el relieve.`, true);
+    // OpenStreetMap: edificios, arboledas, caminos y agua
+    wLog('run', '4/7 · Buscando edificios, arboledas, torres, caminos y agua en OpenStreetMap…');
+    let els = [];
+    try { els = await wOsm(top, s); } catch (e) { wLog('bad', '4/7 · OpenStreetMap no responde: sigo solo con el relieve.', true); }
+    if (els.length) wLog('ok', `4/7 · ${els.length} elementos de OpenStreetMap revisados.`, true);
+    if (!alive()) return;
+    // ajustar a calles o caminos y volver a medir
+    wLog('run', '5/7 · Ajustando cada punto a la calle o camino más cercano de su línea…');
+    const R2 = wSnap(top, s, base, els, M, ev, w);
+    const g2 = await wElev(R2.map(c => [c.p.la, c.p.lo])); R2.forEach((c, i) => { c.g = g2[i]; });
+    if (ev.kind === 'moon' || ev.kind === 'sun') R2.forEach(c => {
+      // con la altura real del terreno en el punto ajustado, recalcula hora y posición exactas
+      const H = s.h + base - (c.g + 1.6), ang = wTopAt(H, c.p.dm), m = M.tr && at(M.tr, w.enc === 'apoyada' ? ang + c.r : ang);
+      if (m && ang > 0.02) { const [la, lo2] = dest(s.lat, s.lon, (m.az + 180) % 360, c.p.dm); Object.assign(c, {d: m.d, alt: m.alt, az: m.az, p: {la, lo: lo2, dm: c.p.dm}}); }
+    });
+    await wTerrain(R2, s, base); if (!alive()) return;
+    R2.forEach(c => wObst(c, s, base, els));
+    wLog('ok', '5/7 · Puntos ajustados y obstáculos revisados.', true);
+    // puntuación final
+    wLog('run', '6/7 · Puntuando luz, encaje, accesibilidad y visibilidad…');
+    const res = {s, tz, base, title: ev.title, cands: []};
+    for (const c of R2) {
+      const o = new A.Observer(c.p.la, c.p.lo, 30), sun = hor('Sun', c.d, o), lightSc = wLight(ev, sun.alt, c);
+      const vis = Math.min(c.tvis, c.ovis == null ? 1 : c.ovis), acc = c.road ? (c.road.d < 15 ? 1 : c.road.d < 60 ? 0.75 : c.road.d < 150 ? 0.45 : 0.2) : 0.15;
+      const big = c.r ? Math.min(1, (c.lf.moonPct || 0) / 0.1) : 1, score = 100 * (0.30 * vis + 0.16 * c.bg + 0.14 * c.lf.sc + 0.14 * acc + 0.16 * lightSc + 0.10 * big) - (c.inside ? 35 : 0);
+      c.lf = wLensFit(c, s, base, cams, lenses, ev);
+      const x = {d: c.d, alt: c.alt, az: c.az, r: c.r, caz: (c.az + 360) % 360, la: c.p.la, lo: c.p.lo, dm: c.p.dm, g: c.g, vis, blk: c.blkTxt, bg: c.bg, road: c.road, inside: c.inside, score: Math.max(1, score), lf: c.lf, win: wWindow(M, c), phase: c.phase};
+      x.caz = bearing(x.la, x.lo, s.lat, s.lon);
+      x.bgTxt = c.bgTxt + (c.inside ? ' Ojo: el punto exacto cae dentro de un edificio o de agua; colócate en el camino indicado.' : '');
+      x.sky = `${luz(sun.alt)} (sol a ${nf(sun.alt)}°) · ${ev.kind === 'mw' ? 'núcleo' : ev.kind === 'met' ? 'radiante' : ev.kind === 'sun' || M.body === 'Sun' ? 'sol' : 'luna'} a ${nf(c.alt)}° de altura${c.phase ? ' · ' + c.phase : ''}`;
+      x.set = wSettings(ev, x, cams, lenses, s);
+      res.cands.push(x);
+    }
+    res.cands.sort((a, b) => b.score - a.score);
+    const fin = []; for (const c of res.cands) { if (fin.some(x => hav(x.la, x.lo, c.la, c.lo) < 0.1 && Math.abs(x.d - c.d) < 3e5)) continue; fin.push(c); if (fin.length >= 3) break; }
+    res.cands = fin;
+    wLog('ok', '6/7 · Puntuación hecha.', true);
+    wLog('run', '7/7 · Direcciones y previsión de nubes…');
+    await wWeather(res, s.lat, s.lon);
+    for (const c of res.cands) { try { const g = await (await fetchT(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=17&accept-language=es&lat=${c.la}&lon=${c.lo}`, {}, 6000)).json(); const a = g.address || {}; c.addr = [a.road || a.path || a.footway || a.track, a.village || a.town || a.city || a.municipality].filter(Boolean).join(', '); } catch (e) {} await new Promise(r => setTimeout(r, 1100)); if (!alive()) return; }
+    wLog('ok', '7/7 · Listo.', true);
+    WZ.res = res; wDone(run);
+  } catch (e) {
+    if (!alive()) return;
+    console.error(e); WZ.busy = false; WZ.err = e.message && !/fetch|network|Failed/i.test(e.message) ? e.message : 'No pude completar la búsqueda (los servicios de mapas no responden). Inténtalo de nuevo en un minuto.';
+    wLog('bad', 'Búsqueda interrumpida.'); drawWiz();
+  }
+}
+function wDone(run) { if (run !== WZ.run) return; WZ.busy = false; const w = wz(); w.step = 5; savePrefs(); if (cur === 'wizard') drawWiz(); }
+// encaje con cámaras y objetivos: qué focal deja sujeto + astro en el encuadre
+function wLensFit(c, s, base, cams, lenses, ev) {
+  const eye = (c.g ?? base) + 1.6, D = c.p.dm, bot = deg(Math.atan((base - eye - KC * D * D) / D)), topA = deg(Math.atan((base + s.h - eye - KC * D * D) / D));
+  const sky = ev.kind === 'met' ? topA + 25 : ev.kind === 'mw' ? Math.max(c.alt + 6, topA + 10) : c.alt + (c.r || 0);
+  const span = Math.max(sky, topA) - Math.min(bot, topA - 0.05), need = span * 1.3;
+  let best = null;
+  for (const cm of cams) for (const l of lenses) {
+    const fNeed = cm.sh / (2 * Math.tan(rad(need / 2)));
+    const f = Math.max(l.fmin, Math.min(l.fmax, fNeed)), vf = 2 * deg(Math.atan(cm.sh / 2 / f)), fill = span / vf;
+    const sc = fill > 0.95 ? 0 : fill >= 0.45 ? 1 : fill >= 0.25 ? 0.75 : fill >= 0.12 ? 0.45 : 0.2;
+    const wide = ev.kind === 'mw' || ev.kind === 'met', better = !best || sc > best.sc || (sc === best.sc && (wide ? maxAp(l, f) < maxAp(best.lens, best.f) || (maxAp(l, f) === maxAp(best.lens, best.f) && f < best.f) : f > best.f));
+    if (better) best = {cam: cm, lens: l, f: Math.round(f), fill, sc, vf, moonPct: c.r ? 2 * c.r / vf : 0, subjPct: (topA - bot) / vf};
+  }
+  if (!best) return {ok: false, sc: 0};
+  return {...best, ok: best.sc > 0};
+}
+// relieve en la línea de tiro (fracción visible del sujeto) y horizonte detrás del sujeto
+async function wTerrain(C, s, base) {
+  const N = 30, BG = [150, 400, 800, 1500, 2500, 4000, 6000, 9000, 13000, 18000, 25000, 35000];
+  const pts = [];
+  for (const c of C) {
+    const bz = bearing(c.p.la, c.p.lo, s.lat, s.lon), D = hav(c.p.la, c.p.lo, s.lat, s.lon) * 1000; c.bz = bz; c.D = D;
+    for (let i = 1; i < N; i++) pts.push(dest(c.p.la, c.p.lo, bz, D * i / N));
+    for (const b of BG) pts.push(dest(s.lat, s.lon, (c.az + 360) % 360, b));
+  }
+  const ev = await wElev(pts);
+  let k = 0;
+  for (const c of C) {
+    const eye = c.g + 1.6, D = c.D, angT = Math.atan((base + s.h - eye - KC * D * D) / D), angB = Math.atan((base - eye - KC * D * D) / D);
+    let amax = -1e9; c.prof = [];
+    for (let i = 1; i < N; i++) { const x = D * i / N, e = ev[k++]; c.prof.push([x, e]); if (x > 8 && x < D - 30) amax = Math.max(amax, Math.atan((e - eye - KC * x * x) / x)); }
+    c.tamax = amax; c.angT = angT; c.angB = angB;
+    c.tvis = Math.max(0, Math.min(1, (angT - amax) / Math.max(1e-6, angT - angB)));
+    c.blkTxt = c.tvis < 0.98 ? 'relieve' : '';
+    let bgMax = -90;
+    for (const b of BG) { const X = D + b, e = ev[k++]; bgMax = Math.max(bgMax, deg(Math.atan((e - eye - KC * X * X) / X))); }
+    c.bgMax = bgMax;
+    const lowEdge = c.alt - (c.r || 0), topDeg = deg(angT);
+    if (c.r) {
+      c.bg = bgMax < lowEdge - 0.1 ? 1 : bgMax < c.alt ? 0.5 : bgMax < c.alt + c.r ? 0.2 : 0;
+      c.bgTxt = c.bg >= 1 ? `${c.body === 'Sun' ? 'El sol' : 'La luna'} queda por encima de los montes del fondo (horizonte a ${nf(Math.abs(bgMax) < 0.05 ? 0 : bgMax)}°).` : c.bg > 0 ? `Los montes del fondo (a ${nf(bgMax)}°) tapan parte del disco.` : `Los montes del fondo (a ${nf(bgMax)}°) tapan ${c.body === 'Sun' ? 'el sol' : 'la luna'} en ese momento.`;
+      if (bgMax > topDeg) c.bgTxt += ' El sujeto se verá contra el monte, no contra el cielo.';
+    } else { c.bg = bgMax < c.alt - 5 ? 1 : 0.4; c.bgTxt = `Horizonte del fondo a ${nf(Math.abs(bgMax) < 0.05 ? 0 : bgMax)}°; el ${c.kindg === 'fg' ? 'cielo' : 'astro'} queda por encima.`; }
+  }
+}
+// una sola consulta a OpenStreetMap para todos los candidatos
+async function wOsm(top, s) {
+  const st = [];
+  for (const c of top) {
+    const bz = bearing(s.lat, s.lon, c.p.la, c.p.lo), [ex, ey] = dest(s.lat, s.lon, bz, c.p.dm + 260);
+    const L2 = `12,${s.lat.toFixed(5)},${s.lon.toFixed(5)},${ex.toFixed(5)},${ey.toFixed(5)}`;
+    st.push(`way["building"](around:${L2});way["natural"="wood"](around:${L2});way["landuse"="forest"](around:${L2});way["man_made"~"tower|chimney|water_tower"](around:${L2});`);
+    st.push(`way["highway"](around:300,${c.p.la.toFixed(5)},${c.p.lo.toFixed(5)});way["natural"="water"](around:40,${c.p.la.toFixed(5)},${c.p.lo.toFixed(5)});`);
+    if (c.r) { const [bx, by] = dest(s.lat, s.lon, (c.az + 360) % 360, 1500); st.push(`way["building"](around:15,${s.lat.toFixed(5)},${s.lon.toFixed(5)},${bx.toFixed(5)},${by.toFixed(5)});`); }
+  }
+  const q = `[out:json][timeout:90][maxsize:120000000];(${[...new Set(st)].join('')});out geom tags qt;`;
+  const r = await overpassFetch(q, 90000); if (!r.ok) throw new Error('overpass');
+  return (await r.json()).elements || [];
+}
+const BADHW = /^(motorway|trunk|motorway_link|trunk_link|construction|proposed|raceway|bus_guideway)$/;
+const HWN = {footway: 'el paseo', path: 'la senda', track: 'el camino', pedestrian: 'la calle peatonal', residential: 'la calle', service: 'el vial', unclassified: 'la carretera local', tertiary: 'la carretera', secondary: 'la carretera', primary: 'la carretera', living_street: 'la calle', cycleway: 'el bidegorri', steps: 'las escaleras', bridleway: 'el camino'};
+function wRoadName(t) { return (t.name ? `${HWN[t.highway] || 'la vía'} «${t.name}»` : HWN[t.highway] || 'un camino'); }
+// coloca cada candidato en la calle o camino que cruza su línea (re-calculando hora y altura)
+function wSnap(top, s, base, els, M, ev, w) {
+  const hw = els.filter(e => e.type === 'way' && e.tags && e.tags.highway && !BADHW.test(e.tags.highway) && e.geometry);
+  const out = [];
+  for (const c of top) {
+    const [P] = enu(s.lat, s.lon), azb = (c.az + 180) % 360, ux = Math.sin(rad(azb)), uy = Math.cos(rad(azb));
+    const d0 = c.p.dm, lo = Math.max(40, d0 - 250), hi = d0 + 250;
+    let best = null;
+    for (const e of hw) {
+      const g = e.geometry.map(q => P(q.lat, q.lon));
+      for (let i = 1; i < g.length; i++) {
+        const [x1, y1] = g[i - 1], [x2, y2] = g[i], dx = x2 - x1, dy = y2 - y1, den = ux * dy - uy * dx;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = (x1 * dy - y1 * dx) / den, u = (x1 * uy - y1 * ux) / den;
+        if (u < 0 || u > 1 || t < lo || t > hi) continue;
+        const sc = Math.abs(t - d0) + (/^(footway|path|track|pedestrian|living_street|residential|service|unclassified|cycleway)$/.test(e.tags.highway) ? 0 : 40);
+        if (!best || sc < best.sc) best = {sc, t, tags: e.tags};
+      }
+    }
+    const n = {...c, p: {...c.p}};
+    if (best) {
+      const H = s.h + base - (c.g + 1.6), ang = wTopAt(H, best.t);
+      if (ev.kind === 'moon' || ev.kind === 'sun') {
+        const alt = w.enc === 'apoyada' ? ang + c.r : ang, m = M.tr && at(M.tr, alt);
+        if (m) { const d = wDist(H, ang), [la, lo2] = dest(s.lat, s.lon, (m.az + 180) % 360, d); Object.assign(n, {d: m.d, alt: m.alt, az: m.az, p: {la, lo: lo2, dm: d}, snapped: best.tags}); }
+      } else if (ang > c.tgt - (ev.kind === 'ecl' ? 2.5 : 6) && ang < c.tgt + 0.5) { const [la, lo2] = dest(s.lat, s.lon, azb, best.t); n.p = {la, lo: lo2, dm: best.t}; n.snapped = best.tags; }
+    }
+    out.push(n);
+  }
+  // distancia real al camino más cercano
+  for (const n of out) {
+    const [P] = enu(n.p.la, n.p.lo); let bd = null;
+    for (const e of hw) { const g = e.geometry.map(q => P(q.lat, q.lon)); for (let i = 1; i < g.length; i++) { const d = segD(0, 0, g[i - 1], g[i]); if (!bd || d < bd.d) bd = {d, name: wRoadName(e.tags)}; } }
+    n.road = bd && bd.d < 400 ? bd : null;
+  }
+  return out;
+}
+function segD(px, py, [x1, y1], [x2, y2]) { const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L2)) : 0; return Math.hypot(px - x1 - t * dx, py - y1 - t * dy); }
+// edificios y arboledas en la línea y detrás del sujeto
+function wObst(c, s, base, els) {
+  const [P] = enu(c.p.la, c.p.lo), [sx, sy] = P(s.lat, s.lon), D = Math.hypot(sx, sy), ux = sx / D, uy = sy / D, eye = c.g + 1.6;
+  const polys = els.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 2 && e.tags && !e.tags.highway).map(e => { const pg = e.geometry.map(g => P(g.lat, g.lon)); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of pg) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return {pg, bb: [x0, x1, y0, y1], t: e.tags, self: pip(sx, sy, pg)}; });
+  c.inside = polys.some(q => (q.t.building || q.t.natural === 'water') && pip(0, 0, q.pg));
+  const gAt = x => { const pr = c.prof || []; if (!pr.length) return c.g; let a = [0, c.g]; for (const q of pr) { if (q[0] >= x) { const f = (x - a[0]) / Math.max(1e-6, q[0] - a[0]); return a[1] + f * (q[1] - a[1]); } a = q; } return a[1]; };
+  let amax = -1e9, what = '';
+  const st = Math.max(4, D / 400);
+  for (let x = 10; x < D - 20; x += st) {
+    const px = ux * x, py = uy * x;
+    for (const q of polys) {
+      if (q.self || q.t.natural === 'water' || px < q.bb[0] || px > q.bb[1] || py < q.bb[2] || py > q.bb[3] || !pip(px, py, q.pg)) continue;
+      const {h} = osmH(q.t), a = Math.atan((gAt(x) + h - eye - KC * x * x) / x);
+      if (a > amax) { amax = a; what = `${q.t.building ? 'edificio' : q.t.man_made ? 'torre' : 'arboleda'}${q.t.name ? ' «' + q.t.name + '»' : ''} a ${x < 1000 ? Math.round(x) + ' m' : nf(x / 1000) + ' km'}`; }
+    }
+  }
+  c.ovis = amax < -1e8 ? 1 : Math.max(0, Math.min(1, (c.angT - amax) / Math.max(1e-6, c.angT - c.angB)));
+  if (c.ovis < 0.98 && c.ovis <= c.tvis) c.blkTxt = what;
+  // edificios detrás del sujeto que puedan tapar el astro
+  if (c.r) {
+    let bmax = -90;
+    for (const q of polys) { if (q.self || !q.t.building) continue; const cx = (q.bb[0] + q.bb[1]) / 2, cy = (q.bb[2] + q.bb[3]) / 2, x = cx * ux + cy * uy, lat = Math.abs(cx * uy - cy * ux); if (x <= D + 5 || lat > 15) continue; const {h} = osmH(q.t); bmax = Math.max(bmax, deg(Math.atan((base + h - eye - KC * x * x) / x))); }
+    if (bmax > c.alt - c.r) { c.bg = Math.min(c.bg, bmax > c.alt + c.r ? 0 : 0.4); c.bgTxt += ' Hay un edificio detrás del sujeto que puede tapar parte del disco.'; }
+  }
+}
+function wLight(ev, sa, c) {
+  if (ev.kind === 'mw' || ev.kind === 'met') return sa < -18 ? (c.dark === false ? 0.4 : 1) : 0.2;
+  if (ev.kind === 'sun') return sa > -1 && sa < 6 ? 1 : 0.5;
+  if (ev.kind === 'ecl') return 0.8;
+  return sa > -8 && sa < 0 ? 1 : sa >= 0 && sa < 6 ? 0.75 : sa <= -8 && sa > -14 ? 0.6 : 0.35;
+}
+// cuánto dura la alineación (el astro recorre su propio diámetro)
+function wWindow(M, c) { if (!M.tr || !c.r) return ''; const m2 = at(M.tr, c.alt + c.r); if (!m2) return ''; const s2 = Math.abs(m2.d - c.d) / 1000; return s2 < 90 ? `${Math.round(s2)} s` : `${Math.round(s2 / 60)} min`; }
+async function wWeather(res, lat, lon) {
+  const c0 = res.cands[0]; if (!c0) return;
+  const days = (c0.d - Date.now()) / 864e5;
+  if (days > 15.5) { res.cloudNote = 'previsión de nubes disponible 16 días antes'; return; }
+  try {
+    const ds = wDs(c0.d, 'UTC'), r = await fetchT(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&hourly=cloud_cover,cloud_cover_low&timezone=UTC&start_date=${wAdd(ds, -1)}&end_date=${wAdd(ds, 1)}`, {}, 8000), j = await r.json();
+    const H = j.hourly; if (!H) return;
+    for (const c of res.cands) { const k = c.d.toISOString().slice(0, 13) + ':00', i = H.time.indexOf(k); if (i >= 0) { c.cloud = H.cloud_cover[i]; c.cloudLow = H.cloud_cover_low[i]; } }
+  } catch (e) { res.cloudNote = 'sin previsión de nubes ahora mismo'; }
+}
+// ajustes de cámara recomendados
+function wSettings(ev, c, cams, lenses, s) {
+  const lf = c.lf || wPickWide(cams, lenses), cm = lf.cam, l = lf.lens, f = lf.f, eq = Math.round(f * crop(cm));
+  let gear = `${cm.name} + ${l.name} a ${f} mm (≈${eq} mm equivalentes).`;
+  if (lf.fill != null && s) gear += ` El conjunto ocupará el ${Math.round(Math.min(1, lf.fill) * 100)} % del alto de la foto${lf.moonPct ? `; ${ev.kind === 'sun' ? 'el sol' : 'la luna'}, el ${Math.round(lf.moonPct * 100)} %` : ''}.`;
+  if (lf.fill != null && lf.fill < 0.2 && s && (ev.kind === 'moon' || ev.kind === 'sun')) gear += ' Quedará pequeño: recorta después o usa una focal más larga.';
+  let expo = '', tips = '';
+  const coc = cm.coc || 0.019, D = c.dm || 1e9, Nmax = maxAp(l, f);
+  const nDof = s && D < 1e8 ? f * f / (2 * D * 1000 * coc) : 8;
+  let N = Math.min(16, Math.max(8, Math.ceil(nDof)));
+  if (ev.kind === 'mw' || ev.kind === 'met') {
+    N = Nmax; const t = (35 * N + 30 * cm.sw / cm.px * 1000) / f;
+    expo = `Modo M · RAW · f/${nf(N)} · ${fmtS(t)} (regla NPF, estrellas puntuales) · ISO 3200 · enfoque manual a infinito con la lupa sobre una estrella brillante · balance de blancos 3900 K · estabilizador apagado.`;
+    tips = ev.kind === 'met' ? 'Dispara en continuo con intervalómetro durante 1–2 h y apila. Apunta a 40–60° del radiante.' : 'Haz 10–20 fotos iguales para apilar y reducir ruido. Lleva linterna roja y ropa de abrigo.';
+  } else if (ev.kind === 'sun' || (ev.kind === 'ecl' && c.r && ev.body === 'Sun')) {
+    expo = `Modo M · RAW · f/${N} · ISO 100 · 1/2000 s ${c.alt < 2 ? '(con el sol muy bajo y bruma)' : 'con filtro solar ND5.0 obligatorio'} · enfoque manual al ${s ? 'sujeto' : 'borde del sol'} · horquilla ±2 EV.`;
+    tips = 'Nunca mires el sol a través del objetivo. Encuadra en la pantalla. Llega con tiempo: la alineación dura muy poco.';
+  } else if (ev.kind === 'ecl') {
+    expo = c.phase === 'Total' || /total/i.test(c.phase || '') ? `Modo M · RAW · f/${Math.max(Nmax, 5.6)} · ISO 1600 · 1/2 s (luna roja muy oscura) · horquilla ±2 EV.` : `Modo M · RAW · f/8 · ISO 400 · 1/250 s en las fases parciales · horquilla ±2 EV para la parte en sombra.`;
+    tips = 'Haz una foto cada 2–5 minutos para un montaje de fases. Disparador remoto o retardo de 2 s.';
+  } else {
+    const base = c.alt < 3 ? 1 / 60 : c.alt < 8 ? 1 / 125 : 1 / 250, t = base * (N * N) / 64;
+    expo = `Modo M · RAW · f/${N}${nDof > 8.5 && nDof <= 16 ? ' (para tener nítidos el sujeto y la luna)' : ''} · ISO 200 · ${fmtS(t)} · enfoque manual al sujeto${nDof > 16 ? ' (a esta distancia no caben nítidos los dos: prioriza el sujeto)' : ''} · horquilla ±2 EV (luna y paisaje tienen distinta luz) · estabilizador apagado en trípode.`;
+    tips = `Dispara en ráfaga desde 2 minutos antes: la alineación dura ${c.win || 'muy poco'}. Usa el disparador remoto del móvil o el retardo de 2 s. Mide la luz sobre la luna (puntual).`;
+  }
+  return {gear, expo, tips};
+}
+function wPickWide(cams, lenses) { const cm = cams[0], l = lenses.slice().sort((a, b) => a.fmin - b.fmin)[0]; return {cam: cm, lens: l, f: l.fmin}; }
+/* ---------- guardar y cargar ---------- */
+function wPlan(c) {
+  const R = WZ.res, w = wz(), ev = w.ev, s = R.s, tz = R.tz, T = tf(tz), tg0 = ev.kind;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${c.la.toFixed(5)},${c.lo.toFixed(5)}`;
+  const note = `${R.title}${s ? ' sobre ' + s.name : ''}. Momento: ${T(c.d)}. Dispara desde ${c.la.toFixed(5)}, ${c.lo.toFixed(5)}${c.addr ? ' (' + c.addr + ')' : ''}. ${maps}\n${c.set.gear}\n${c.set.expo}\n${c.set.tips}`;
+  const B = tg0 === 'mw' || tg0 === 'met' ? (() => { const ds = wDs(new Date(c.d.getTime() - 12 * 36e5), tz); return {mwdate: ds, hora: Math.round((c.d - midnight(ds, tz)) / 6e4 - 720)}; })() : {};
+  return {kind: 'plan', type: 'luna', title: `${R.title}${s ? ' · ' + s.name.split(' (')[0] : ''}`, t: c.d.toISOString(), start: new Date(c.d.getTime() - 45 * 6e4).toISOString(), end: new Date(c.d.getTime() + 20 * 6e4).toISOString(), lat: +c.la.toFixed(5), lon: +c.lo.toFixed(5), tz, note,
+    luna: {tg: tg0, subj: s ? s.id : '', sname: s ? s.name : '', slat: s ? s.lat : c.la, slon: s ? s.lon : c.lo, date: wDs(c.d, tz), mode: ev.mode || 'rise', alt: 2, enc: w.enc, desn: s ? Math.round(R.base - c.g) : 0, az: +c.az.toFixed(2), dm: Math.round(c.dm), evt: ev.evT || null, fase: ev.fase != null ? +ev.fase : null, fx: 1, ...B}};
+}
+$('wBody').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const w = wz();
+  if (b.dataset.wc) { w.cat = b.dataset.wc; if (w.cat === 'libre') { const tz = place().tz; w.ev = {kind: 'moon', mode: 'rise', date: wDs(new Date(), tz), free: 1, title: 'Salida de la luna'}; } savePrefs(); drawWiz(); return; }
+  if (b.dataset.we != null) { const L = wEvList(w.cat), ev = L[+b.dataset.we]; if (ev) wPickEvent(w.cat, ev, b.dataset.wo === 'x' ? null : /^(rise|set|rise2)$/.test(b.dataset.wo) ? b.dataset.wo : +b.dataset.wo); WZ.res = null; drawWiz(); return; }
+  if (b.dataset.wsu != null) { w.subj = b.dataset.wsu; WZ.res = null; savePrefs(); drawWiz(); return; }
+  if (b.dataset.wpoi != null) { const id = await addOv(+b.dataset.wpoi); if (id) { w.subj = id; WZ.res = null; savePrefs(); } drawWiz(); return; }
+  if (b.id === 'wPoi') { WZ.poi = true; b.disabled = true; prefs.ovFrom = prefs.ovFrom || 'gps'; await overpass(); drawWiz(); return; }
+  if (b.id === 'wMapS') { prefs.wizBack = 1; savePrefs(); mapSubjMode(); return; }
+  if (b.id === 'wRetry') { wSearch(); return; }
+  if (b.dataset.wsave != null) { const c = WZ.res.cands[+b.dataset.wsave]; await put('u-' + Date.now().toString(36), wPlan(c)); b.disabled = true; b.innerHTML = icon('check') + 'Guardado'; return; }
+  if (b.dataset.wlink != null) { const p = wPlan(WZ.res.cands[+b.dataset.wlink]); toast(await shareLink(planLink(p), p.title)); return; }
+  if (b.dataset.wload != null) { const p = wPlan(WZ.res.cands[+b.dataset.wload]); if (p.luna.subj) prefs.subj = p.luna.subj; openPlan(p); return; }
+});
+$('wBody').addEventListener('change', e => {
+  const w = wz(), t = e.target;
+  if (t.id === 'wEnc') { w.enc = t.value; WZ.res = null; }
+  if (t.id === 'wfB' || t.id === 'wfM' || t.id === 'wfD') { const B = $('wfB').value, Mo = $('wfM').value; w.ev = {kind: B, mode: Mo, date: $('wfD').value, free: 1, title: `${Mo === 'rise' ? 'Salida' : 'Puesta'} ${B === 'sun' ? 'del sol' : 'de la luna'}`}; WZ.res = null; }
+  if (t.dataset.wcam || t.dataset.wlens) { const k = t.dataset.wcam ? 'cams' : 'lenses', id = t.dataset.wcam || t.dataset.wlens; w[k] = (w[k] || []).filter(x => x !== id); if (t.checked) w[k].push(id); WZ.res = null; }
+  if (t.id === 'wSh') { const s = wSubj(); const h = +t.value; if (s && h > 0) { const {id, ...rest} = s; put(id, {...rest, h}); WZ.res = null; } }
+  savePrefs(); if (t.id !== 'wSh') drawWiz(); else wCheck();
+});
+$('wSteps').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; const w = wz(), n = +b.dataset.ws; if (n === 4 && !WZ.busy && !WZ.res) return; w.step = n; savePrefs(); drawWiz(); });
+$('wPrev').addEventListener('click', () => { const w = wz(); w.step = Math.max(1, w.step - (w.step === 5 ? 2 : 1)); savePrefs(); drawWiz(); window.scrollTo(0, 0); });
+$('wNext').addEventListener('click', () => { const w = wz(); if ($('wNext').disabled) return; w.step++; savePrefs(); if (w.step === 4) wSearch(); else drawWiz(); window.scrollTo(0, 0); });
+$('wUse').addEventListener('click', async () => {
+  // desde el cajetín del sujeto del mapa: guardarlo y volver al asistente
+  const ms = items('subj').find(x => x.id === 'u-mapsubj'); if (!ms) return;
+  $('mKeep').click();
+  for (let i = 0; i < 20 && prefs.subj === 'u-mapsubj'; i++) await new Promise(r => setTimeout(r, 100));
+  const w = wz(); w.subj = prefs.subj; w.step = 2; prefs.wizBack = 0; WZ.res = null; savePrefs(); location.hash = 'wizard';
+});
+
 /* ================= navegación ================= */
 const VIEWS = {
   luna: ['luna', 'luna', 'Plan', 'Luna, sol, eclipse, Vía Láctea o meteoros sobre tu sujeto'],
@@ -2335,6 +2831,7 @@ const VIEWS = {
   buscar: ['buscar', 'luna', 'Buscador de alineaciones', 'Qué días y desde dónde la luna o el sol quedan justo sobre tu sujeto.'],
   mapa: ['mapa', 'home', 'Planificador', ''],
   mas: ['mas', 'mas', 'Más herramientas', ''],
+  wizard: ['wiz', 'mas', 'Asistente de foto', 'Te guío paso a paso hasta el mejor sitio y los ajustes'],
   ra: ['ra', 'efem', 'Visor del cielo', 'Dónde estarán el sol, la luna y la Vía Láctea sobre tu horizonte, con tus sujetos.'],
   calendario: ['cal', 'cal', 'Calendario del cielo', 'Lunas llenas, superlunas, eclipses, lluvias de meteoros y noches de Vía Láctea desde tu lugar.'],
   pdc: ['pdc', 'calc', 'Profundidad de campo', 'Zona nítida, hiperfocal y tablas para el equipo activo.'],
@@ -2369,7 +2866,7 @@ function route() {
 }
 function draw() {
   try {
-    ({luna: drawLuna, efemerides: drawEfem, calendario: drawCal, pdc: drawPdc, exposicion: drawExpo, campo: drawCampo, timelapse: drawTl, planes: drawPlanes, equipo: drawEquipo, mapa: drawMapa, mas: () => {}, buscar: drawBuscar, trazas: drawTrazas, lugares: drawEquipo, sujetos: drawEquipo, ra: drawRa})[cur]();
+    ({luna: drawLuna, efemerides: drawEfem, calendario: drawCal, pdc: drawPdc, exposicion: drawExpo, campo: drawCampo, timelapse: drawTl, planes: drawPlanes, equipo: drawEquipo, mapa: drawMapa, mas: () => {}, wizard: drawWiz, buscar: drawBuscar, trazas: drawTrazas, lugares: drawEquipo, sujetos: drawEquipo, ra: drawRa})[cur]();
   } catch (e) { console.error(e); }
 }
 function refresh() { gearUI(); lunaUI(); efemUI(); draw(); }
