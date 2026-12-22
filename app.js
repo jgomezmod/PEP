@@ -1029,20 +1029,79 @@ $('plList').addEventListener('click', async e => {
 });
 
 /* ================= v4: red, altitudes y puntos de interés ================= */
-const VER = '6.0';
+const VER = '6.1';
 let ONLINE = false;
 async function fetchT(url, opt = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   try { return await fetch(url, {...opt, signal: c.signal}); } finally { clearTimeout(t); }
 }
 (async () => {
-  try { const r = await fetchT('https://api.open-meteo.com/v1/elevation?latitude=42.85&longitude=-2.67', {}, 5000); if (r.ok) { ONLINE = true; refresh(); } } catch (e) {}
+  try { await Promise.any([fetchT('https://api.open-meteo.com/v1/elevation?latitude=42.85&longitude=-2.67', {}, 6000).then(r => { if (!r.ok) throw 0; }), fetchT('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/0/0/0.png', {mode: 'cors'}, 6000).then(r => { if (!r.ok) throw 0; })]); ONLINE = true; refresh(); } catch (e) {}
 })();
-async function elevs(pts) {
-  const u = 'https://api.open-meteo.com/v1/elevation?latitude=' + pts.map(p => (+p[0]).toFixed(5)).join(',') + '&longitude=' + pts.map(p => (+p[1]).toFixed(5)).join(',');
-  const r = await fetchT(u); if (!r.ok) throw new Error('elev'); return (await r.json()).elevation;
-}
 const elevUrl = pts => 'https://api.open-meteo.com/v1/elevation?latitude=' + pts.map(p => (+p[0]).toFixed(5)).join(',') + '&longitude=' + pts.map(p => (+p[1]).toFixed(5)).join(',');
+/* ---------- relieve: teselas de elevación Terrarium (AWS Open Data, sin clave ni límite) ---------- */
+const DEM = {tiles: new Map(), pend: new Map(), ok: null, src: 'teselas de elevación (AWS Terrain Tiles)',
+  urls: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png']};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const tX = (lon, z) => (lon + 180) / 360 * 2 ** z;
+const tY = (lat, z) => { const r = rad(lat); return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
+async function demTile(z, x, y) {
+  const k = z + '/' + x + '/' + y;
+  if (DEM.tiles.has(k)) return DEM.tiles.get(k);
+  if (DEM.pend.has(k)) return DEM.pend.get(k);
+  const pr = (async () => {
+    let err;
+    for (let a = 0; a < 4; a++) {
+      const u = DEM.urls[a % DEM.urls.length].replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      try {
+        const r = await fetchT(u, {mode: 'cors'}, 15000); if (!r.ok) throw new Error('tesela ' + r.status);
+        const bmp = await createImageBitmap(await r.blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+        const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+        const cx = cv.getContext('2d', {willReadFrequently: true}); cx.drawImage(bmp, 0, 0, 256, 256);
+        const d = cx.getImageData(0, 0, 256, 256).data, a32 = new Float32Array(65536);
+        for (let i = 0; i < 65536; i++) a32[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+        DEM.tiles.set(k, a32); DEM.ok = true; return a32;
+      } catch (e) { err = e; await sleep(300 * (a + 1)); }
+    }
+    throw err;
+  })();
+  DEM.pend.set(k, pr);
+  try { return await pr; } finally { DEM.pend.delete(k); }
+}
+function demPx(lat, lon, z) { return [tX(lon, z) * 256, tY(lat, z) * 256]; }
+function demGet(z, px, py) { const x = Math.floor(px / 256), y = Math.floor(py / 256), t = DEM.tiles.get(z + '/' + x + '/' + y); if (!t) return NaN; const ix = Math.min(255, Math.max(0, Math.floor(px - x * 256))), iy = Math.min(255, Math.max(0, Math.floor(py - y * 256))); return t[iy * 256 + ix]; }
+function demAt(lat, lon, z = 13) {
+  const [px, py] = demPx(lat, lon, z), x0 = Math.floor(px - 0.5), y0 = Math.floor(py - 0.5), fx = px - 0.5 - x0, fy = py - 0.5 - y0;
+  const a = demGet(z, x0, y0), b = demGet(z, x0 + 1, y0), c = demGet(z, x0, y0 + 1), d = demGet(z, x0 + 1, y0 + 1);
+  const v = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+  return isFinite(v) ? v : [a, b, c, d].find(isFinite) ?? NaN;
+}
+async function demLoad(pts, z) {
+  const need = new Set();
+  for (const [la, lo] of pts) { const [px, py] = demPx(la, lo, z); for (const dx of [-1, 1]) for (const dy of [-1, 1]) need.add(`${Math.floor((px + dx) / 256)}/${Math.floor((py + dy) / 256)}`); }
+  const list = [...need].filter(k => !DEM.tiles.has(z + '/' + k)), q = list.slice();
+  const work = async () => { while (q.length) { const [x, y] = q.shift().split('/').map(Number); await demTile(z, x, y); } };
+  await Promise.all(Array.from({length: Math.min(6, q.length)}, work));
+}
+async function demSample(pts, z = 13) { await demLoad(pts, z); return pts.map(([la, lo]) => demAt(la, lo, z)); }
+// respaldo: Open-Meteo (Copernicus 90 m) en lotes de 100, con reintentos si limita las peticiones
+async function elevsOM(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i += 100) {
+    const part = pts.slice(i, i + 100); let ok = false, err;
+    for (let a = 0; a < 4 && !ok; a++) {
+      try { const r = await fetchT(elevUrl(part), {}, 10000); if (r.status === 429 || r.status >= 500) throw new Error('elev ' + r.status); if (!r.ok) throw new Error('elev ' + r.status); out.push(...(await r.json()).elevation); ok = true; }
+      catch (e) { err = e; await sleep(1200 * 2 ** a); }
+    }
+    if (!ok) throw err;
+  }
+  return out;
+}
+async function elevs(pts, z = 13) {
+  try { const v = await demSample(pts, z); if (v.every(isFinite)) return v; throw new Error('dem'); }
+  catch (e) { return elevsOM(pts); }
+}
+
 function hav(a, b, c, d) { const R = 6371, x = rad(c - a), y = rad(d - b); const q = Math.sin(x / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(y / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
 function bearing(a, b, c, d) { const p1 = rad(a), p2 = rad(c), dl = rad(d - b); return (deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))) + 360) % 360; }
 function parseCoords(t) {
@@ -1956,7 +2015,7 @@ $('bRes').addEventListener('click', async e => {
 function planSubj(id) { prefs.subj = id; savePrefs(); lunaUI(); location.hash = 'luna'; }
 async function setMapSubj(ll, keep) {
   const old = items('subj').find(x => x.id === 'u-mapsubj');
-  if (!keep) { $('mSn').value = ''; $('mSh').value = 30; } MP.sTouch = {n: false, h: false};
+  if (!keep) { $('mSn').value = ''; $('mSh').value = 30; } MP.sTouch = {n: false, h: false}; const tok = MP.subTok = (MP.subTok || 0) + 1;
   const d = {kind: 'subj', name: ($('mSn').value || '').trim() || 'Sujeto del mapa', lat: +(+ll.lat).toFixed(5), lon: +(+(ll.lng ?? ll.lon)).toFixed(5), h: keep ? (+$('mSh').value || (old && old.h) || 30) : 30, shape: 'generico'};
   prefs.subj = 'u-mapsubj'; savePrefs(); MP.subEdit = true;
   await put('u-mapsubj', d);
@@ -1984,6 +2043,7 @@ async function setMapSubj(ll, keep) {
   try { if (d.elev == null) { d.elev = Math.round((await elevs([[d.lat, d.lon]]))[0]); } info.push(`base a ${d.elev} m sobre el mar`); } catch (e) {}
   if (MP.sTouch.h && +$('mSh').value > 0) d.h = +$('mSh').value; else $('mSh').value = d.h;
   if (MP.sTouch.n && $('mSn').value.trim()) d.name = $('mSn').value.trim(); else if (named) $('mSn').value = named;
+  if (tok !== MP.subTok) return; // ya se ha marcado otro sujeto mientras tanto
   await put('u-mapsubj', d);
   $('mNote').textContent = `Sujeto${named ? ' «' + named + '»' : ''}: ${info.join(' · ')}. Arrástralo para afinar o cambia la altura arriba.`;
 }
@@ -2367,7 +2427,7 @@ function wPickEvent(cat, ev, opt) {
 function drawWiz() {
   const w = wz(), st = w.step, names = ['Qué', 'Sujeto', 'Equipo', 'Buscar', 'Resultado'];
   $('wSteps').innerHTML = names.map((n, i) => `<button type="button" data-ws="${i + 1}" class="${i + 1 === st ? 'on' : i + 1 < st ? 'done' : ''}"${i + 1 > st + (st === 4 && WZ.res ? 1 : 0) ? ' disabled' : ''}><i>${i + 1}</i>${n}</button>`).join('');
-  $('wPrev').hidden = st === 1; $('wNext').hidden = st >= 4;
+  $('wPrev').hidden = st === 1 || (st === 4 && WZ.busy); $('wNext').hidden = st >= 4; $('wCancel').textContent = st === 4 && WZ.busy ? 'Detener búsqueda' : st === 5 ? 'Nuevo plan' : 'Cancelar'; document.querySelector('#v-wiz .wnav').classList.toggle('flat', st >= 4);
   $('wNext').textContent = st === 3 ? 'Buscar el mejor sitio' : 'Siguiente';
   const B = $('wBody');
   if (st === 1) B.innerHTML = wStep1(); else if (st === 2) B.innerHTML = wStep2(); else if (st === 3) B.innerHTML = wStep3(); else if (st === 4) B.innerHTML = wStep4(); else B.innerHTML = wStep5();
@@ -2433,7 +2493,7 @@ function wStep5() {
   if (!R.cands.length) return `<h3>No he encontrado un buen sitio</h3><p>${esc(R.why || 'Ningún punto cumple las condiciones.')}</p><p class="cap">Prueba con otra fecha, la otra composición, otro sujeto o un objetivo más largo.</p>`;
   let h = `<h3>Los mejores puntos de disparo</h3><p class="cap">${esc(R.title)}${s ? ' · ' + esc(s.name) : ''}. ${R.cands.length} opciones ordenadas por puntuación.</p><div id="wMap"></div>`;
   h += R.cands.map((c, i) => wCard(c, i, R)).join('');
-  h += `<p class="cap">Comprobado con el modelo de elevación del terreno (Copernicus, 90 m) y los edificios, arboledas, torres, caminos y agua de OpenStreetMap. Árboles sueltos, farolas, vallas u obras recientes pueden no estar mapeados: revisa Street View o la Vista 3D y llega con margen.</p>`;
+  h += `<p class="cap">Comprobado con ${esc(R.src || 'el modelo de elevación del terreno')}: perfil del terreno cada ~8 m entre cada punto y el sujeto, horizonte del fondo hasta 40 km y curvatura terrestre con refracción; más los edificios (con sus partes y alturas), arboledas, hileras de árboles, árboles sueltos, torres, líneas eléctricas, caminos y agua de OpenStreetMap. Árboles sueltos, farolas, vallas u obras recientes pueden no estar mapeados: revisa Street View o la Vista 3D y llega con margen.</p>`;
   return h;
 }
 function wCard(c, i, R) {
@@ -2443,7 +2503,7 @@ function wCard(c, i, R) {
   <dl>
   <dt>Cuándo</dt><dd><b>${wD(c.d, tz)} · ${T(c.d)}</b>${c.win ? ` · ventana de ~${c.win}` : ''}. Llega a las ${T(new Date(c.d.getTime() - 45 * 6e4))}.</dd>
   <dt>Dónde</dt><dd>${s ? `<b>${c.la.toFixed(5)}, ${c.lo.toFixed(5)}</b>${c.addr ? ' · ' + esc(c.addr) : ''}<br>${acc}. A ${c.dm < 1000 ? Math.round(c.dm) + ' m' : nf(c.dm / 1000) + ' km'} del sujeto, mirando a ${Math.round(c.caz)}°${c.g != null ? ` · tú a ${Math.round(c.g)} m, base del sujeto a ${Math.round(R.base)} m` : ''}.` : `Desde ${esc(place().name)}, mirando a ${Math.round(c.caz)}°. Busca un sitio oscuro, lejos de las luces de la ciudad.`}</dd>
-  ${s ? `<dt>Visibilidad</dt><dd>${c.vis >= 0.98 ? '<b class="good">Sujeto entero a la vista</b>' : c.vis > 0 ? `<b class="${c.vis > 0.6 ? 'good' : 'bad'}">Se ve el ${Math.round(c.vis * 100)} % superior del sujeto</b>` : '<b class="bad">Tapado</b>'}${c.blk ? ` (${esc(c.blk)})` : ''}. ${c.bgTxt}</dd>` : ''}
+  ${s ? `<dt>Visibilidad</dt><dd>${c.vis >= 0.98 ? '<b class="good">Sujeto entero a la vista</b>' : c.vis > 0 ? `<b class="${c.vis > 0.6 ? 'good' : 'bad'}">Se ve el ${Math.round(c.vis * 100)} % superior del sujeto</b>` : '<b class="bad">Tapado</b>'}${c.blk ? ` (tapa ${esc(c.blk)})` : ''}.${c.margin != null && c.vis >= 0.98 ? ` La línea de tiro pasa ${Math.round(c.margin)} m por encima de lo más alto que hay en medio.` : ''}${c.near ? ' Ojo: ' + esc(c.near) + '.' : ''}${c.power ? ` Una línea eléctrica cruza la vista a ${c.power < 1000 ? Math.round(c.power) + ' m' : nf(c.power / 1000) + ' km'}.` : ''} ${c.bgTxt}${R.noOsm ? ' (Edificios y árboles sin comprobar: OpenStreetMap no respondía.)' : ''}${wProfile(c, R)}</dd>` : ''}
   <dt>Cielo</dt><dd>${esc(c.sky)}${c.cloud != null ? ` · nubes previstas: <b>${c.cloud} %</b>` : R.cloudNote ? ' · ' + esc(R.cloudNote) : ''}</dd>
   <dt>Equipo</dt><dd>${esc(st.gear)}</dd>
   <dt>Ajustes</dt><dd>${esc(st.expo)}</dd>
@@ -2468,11 +2528,7 @@ function wMap() {
 /* ---------- geometría ---------- */
 function wDist(H, topAng) { const tt = Math.tan(rad(topAng)); return H > 0 && topAng > 0.02 ? (-tt + Math.sqrt(tt * tt + 4 * KC * H)) / (2 * KC) : NaN; }
 function wTopAt(H, d) { return deg(Math.atan((H - KC * d * d) / d)); }
-async function wElev(pts) {
-  const out = [];
-  for (let i = 0; i < pts.length; i += 100) { const e = await elevs(pts.slice(i, i + 100)); out.push(...e); }
-  return out;
-}
+async function wElev(pts) { return elevs(pts, 13); }
 function wLog(cls, txt, upd) {
   if (upd && WZ.log.length) WZ.log[WZ.log.length - 1] = [cls, txt]; else WZ.log.push([cls, txt]);
   if (cur === 'wizard' && $('wLog')) $('wLog').innerHTML = WZ.log.map(x => `<li class="${x[0]}">${x[1]}</li>`).join('');
@@ -2482,7 +2538,7 @@ function wMoments(ev, s, tz) {
   const out = [];
   if (ev.kind === 'moon' || ev.kind === 'sun') {
     const body = ev.kind === 'sun' ? 'Sun' : 'Moon', tr = track({...s, tz}, body, ev.mode, ev.date); if (!tr) return {out, body};
-    const ALTW = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 12, 14];
+    const ALTW = [...rng(0.4, 3, 0.2), ...rng(3.5, 8, 0.5), ...rng(9, 16, 1)];
     for (const a of ALTW) { const m = at(tr, a); if (m) out.push({...m, body, r: radOf(body, m.dist), tr}); }
     return {out, body, tr};
   }
@@ -2506,7 +2562,7 @@ function wMoments(ev, s, tz) {
 }
 /* ---------- la búsqueda ---------- */
 async function wSearch() {
-  const w = wz(), ev = w.ev, s0 = wSubj(), run = ++WZ.run;
+  const w = wz(), ev = w.ev, s0 = wSubj(), run = ++WZ.run; WZ.noOsm = false; WZ.src = '';
   WZ.busy = true; WZ.err = ''; WZ.res = null; WZ.log = []; drawWiz();
   const alive = () => run === WZ.run;
   try {
@@ -2560,19 +2616,20 @@ async function wSearch() {
     await wTerrain(C, s, base); if (!alive()) return;
     C.forEach(c => { c.pre = 0.45 * c.tvis + 0.3 * c.bg + 0.25 * c.lf.sc; });
     C.sort((a, b) => b.pre - a.pre);
-    const top = []; for (const c of C) { if (c.tvis < 0.5 || c.bg < 0.3) continue; if (top.some(x => hav(x.p.la, x.p.lo, c.p.la, c.p.lo) < 0.12)) continue; top.push(c); if (top.length >= 10) break; }
+    const top = []; for (const c of C) { if (c.tvis < 0.5 || c.bg < 0.3) continue; if (top.some(x => hav(x.p.la, x.p.lo, c.p.la, c.p.lo) < 0.12)) continue; top.push(c); if (top.length >= 12) break; }
     if (!top.length) { const b = C[0]; throw new Error(b && b.bg < 0.3 ? `Las montañas del fondo tapan ${ev.kind === 'sun' ? 'el sol' : 'la luna'} a esas alturas: prueba la composición centrada, otra fecha o la puesta.` : 'El relieve tapa el sujeto desde todos los puntos posibles.'); }
-    wLog('ok', `3/7 · ${top.length} zonas con el sujeto y el cielo a la vista según el relieve.`, true);
+    wLog('ok', `3/7 · ${top.length} zonas con el sujeto y el cielo a la vista según el relieve (${WZ.src || 'relieve'}, perfil cada ~8 m y fondo hasta 40 km).`, true);
     // OpenStreetMap: edificios, arboledas, caminos y agua
     wLog('run', '4/7 · Buscando edificios, arboledas, torres, caminos y agua en OpenStreetMap…');
     let els = [];
-    try { els = await wOsm(top, s); } catch (e) { wLog('bad', '4/7 · OpenStreetMap no responde: sigo solo con el relieve.', true); }
+    try { els = await wOsm(top, s); } catch (e) { try { await sleep(2500); els = await wOsm(top.slice(0, 6), s); } catch (e2) { WZ.noOsm = true; wLog('bad', '4/7 · OpenStreetMap no responde ahora: sigo con el relieve (edificios y árboles sin comprobar).', true); } }
     if (els.length) wLog('ok', `4/7 · ${els.length} elementos de OpenStreetMap revisados.`, true);
     if (!alive()) return;
     // ajustar a calles o caminos y volver a medir
     wLog('run', '5/7 · Ajustando cada punto a la calle o camino más cercano de su línea…');
     const R2 = wSnap(top, s, base, els, M, ev, w);
     const g2 = await wElev(R2.map(c => [c.p.la, c.p.lo])); R2.forEach((c, i) => { c.g = g2[i]; });
+    WZ.noOsm = WZ.noOsm && !els.length;
     if (ev.kind === 'moon' || ev.kind === 'sun') R2.forEach(c => {
       // con la altura real del terreno en el punto ajustado, recalcula hora y posición exactas
       const H = s.h + base - (c.g + 1.6), ang = wTopAt(H, c.p.dm), m = M.tr && at(M.tr, w.enc === 'apoyada' ? ang + c.r : ang);
@@ -2583,13 +2640,13 @@ async function wSearch() {
     wLog('ok', '5/7 · Puntos ajustados y obstáculos revisados.', true);
     // puntuación final
     wLog('run', '6/7 · Puntuando luz, encaje, accesibilidad y visibilidad…');
-    const res = {s, tz, base, title: ev.title, cands: []};
+    const res = {s, tz, base, title: ev.title, cands: [], noOsm: !!WZ.noOsm, src: WZ.src};
     for (const c of R2) {
       const o = new A.Observer(c.p.la, c.p.lo, 30), sun = hor('Sun', c.d, o), lightSc = wLight(ev, sun.alt, c);
       const vis = Math.min(c.tvis, c.ovis == null ? 1 : c.ovis), acc = c.road ? (c.road.d < 15 ? 1 : c.road.d < 60 ? 0.75 : c.road.d < 150 ? 0.45 : 0.2) : 0.15;
-      const big = c.r ? Math.min(1, (c.lf.moonPct || 0) / 0.1) : 1, score = 100 * (0.30 * vis + 0.16 * c.bg + 0.14 * c.lf.sc + 0.14 * acc + 0.16 * lightSc + 0.10 * big) - (c.inside ? 35 : 0);
+      const mg = Math.min(c.tmargin ?? 99, c.omargin ?? 99), safe = mg > 15 ? 1 : mg > 5 ? 0.7 : 0.4, big = c.r ? Math.min(1, (c.lf.moonPct || 0) / 0.1) : 1, score = 100 * (0.26 * vis + 0.04 * safe + 0.16 * c.bg + 0.14 * c.lf.sc + 0.14 * acc + 0.16 * lightSc + 0.10 * big) * (vis < 0.95 ? Math.pow(vis, 1.5) : 1) - (c.inside ? 35 : 0) - (c.p.dm > 8000 ? Math.min(15, (c.p.dm - 8000) / 1000) : 0);
       c.lf = wLensFit(c, s, base, cams, lenses, ev);
-      const x = {d: c.d, alt: c.alt, az: c.az, r: c.r, caz: (c.az + 360) % 360, la: c.p.la, lo: c.p.lo, dm: c.p.dm, g: c.g, vis, blk: c.blkTxt, bg: c.bg, road: c.road, inside: c.inside, score: Math.max(1, score), lf: c.lf, win: wWindow(M, c), phase: c.phase};
+      const x = {d: c.d, alt: c.alt, az: c.az, r: c.r, caz: (c.az + 360) % 360, la: c.p.la, lo: c.p.lo, dm: c.p.dm, g: c.g, vis, blk: c.blkTxt, prof: c.prof, obs: c.obs, near: c.near, power: c.power, margin: Math.min(c.tmargin ?? 99, c.omargin ?? 99) < 90 ? Math.min(c.tmargin ?? 99, c.omargin ?? 99) : null, bg: c.bg, road: c.road, inside: c.inside, score: Math.max(1, score), lf: c.lf, win: wWindow(M, c), phase: c.phase};
       x.caz = bearing(x.la, x.lo, s.lat, s.lon);
       x.bgTxt = c.bgTxt + (c.inside ? ' Ojo: el punto exacto cae dentro de un edificio o de agua; colócate en el camino indicado.' : '');
       x.sky = `${luz(sun.alt)} (sol a ${nf(sun.alt)}°) · ${ev.kind === 'mw' ? 'núcleo' : ev.kind === 'met' ? 'radiante' : ev.kind === 'sun' || M.body === 'Sun' ? 'sol' : 'luna'} a ${nf(c.alt)}° de altura${c.phase ? ' · ' + c.phase : ''}`;
@@ -2628,42 +2685,13 @@ function wLensFit(c, s, base, cams, lenses, ev) {
   if (!best) return {ok: false, sc: 0};
   return {...best, ok: best.sc > 0};
 }
-// relieve en la línea de tiro (fracción visible del sujeto) y horizonte detrás del sujeto
-async function wTerrain(C, s, base) {
-  const N = 30, BG = [150, 400, 800, 1500, 2500, 4000, 6000, 9000, 13000, 18000, 25000, 35000];
-  const pts = [];
-  for (const c of C) {
-    const bz = bearing(c.p.la, c.p.lo, s.lat, s.lon), D = hav(c.p.la, c.p.lo, s.lat, s.lon) * 1000; c.bz = bz; c.D = D;
-    for (let i = 1; i < N; i++) pts.push(dest(c.p.la, c.p.lo, bz, D * i / N));
-    for (const b of BG) pts.push(dest(s.lat, s.lon, (c.az + 360) % 360, b));
-  }
-  const ev = await wElev(pts);
-  let k = 0;
-  for (const c of C) {
-    const eye = c.g + 1.6, D = c.D, angT = Math.atan((base + s.h - eye - KC * D * D) / D), angB = Math.atan((base - eye - KC * D * D) / D);
-    let amax = -1e9; c.prof = [];
-    for (let i = 1; i < N; i++) { const x = D * i / N, e = ev[k++]; c.prof.push([x, e]); if (x > 8 && x < D - 30) amax = Math.max(amax, Math.atan((e - eye - KC * x * x) / x)); }
-    c.tamax = amax; c.angT = angT; c.angB = angB;
-    c.tvis = Math.max(0, Math.min(1, (angT - amax) / Math.max(1e-6, angT - angB)));
-    c.blkTxt = c.tvis < 0.98 ? 'relieve' : '';
-    let bgMax = -90;
-    for (const b of BG) { const X = D + b, e = ev[k++]; bgMax = Math.max(bgMax, deg(Math.atan((e - eye - KC * X * X) / X))); }
-    c.bgMax = bgMax;
-    const lowEdge = c.alt - (c.r || 0), topDeg = deg(angT);
-    if (c.r) {
-      c.bg = bgMax < lowEdge - 0.1 ? 1 : bgMax < c.alt ? 0.5 : bgMax < c.alt + c.r ? 0.2 : 0;
-      c.bgTxt = c.bg >= 1 ? `${c.body === 'Sun' ? 'El sol' : 'La luna'} queda por encima de los montes del fondo (horizonte a ${nf(Math.abs(bgMax) < 0.05 ? 0 : bgMax)}°).` : c.bg > 0 ? `Los montes del fondo (a ${nf(bgMax)}°) tapan parte del disco.` : `Los montes del fondo (a ${nf(bgMax)}°) tapan ${c.body === 'Sun' ? 'el sol' : 'la luna'} en ese momento.`;
-      if (bgMax > topDeg) c.bgTxt += ' El sujeto se verá contra el monte, no contra el cielo.';
-    } else { c.bg = bgMax < c.alt - 5 ? 1 : 0.4; c.bgTxt = `Horizonte del fondo a ${nf(Math.abs(bgMax) < 0.05 ? 0 : bgMax)}°; el ${c.kindg === 'fg' ? 'cielo' : 'astro'} queda por encima.`; }
-  }
-}
 // una sola consulta a OpenStreetMap para todos los candidatos
 async function wOsm(top, s) {
   const st = [];
   for (const c of top) {
     const bz = bearing(s.lat, s.lon, c.p.la, c.p.lo), [ex, ey] = dest(s.lat, s.lon, bz, c.p.dm + 260);
     const L2 = `12,${s.lat.toFixed(5)},${s.lon.toFixed(5)},${ex.toFixed(5)},${ey.toFixed(5)}`;
-    st.push(`way["building"](around:${L2});way["natural"="wood"](around:${L2});way["landuse"="forest"](around:${L2});way["man_made"~"tower|chimney|water_tower"](around:${L2});`);
+    st.push(`way["building"](around:${L2});way["building:part"](around:${L2});way["natural"="wood"](around:${L2});way["landuse"="forest"](around:${L2});way["man_made"~"tower|chimney|water_tower"](around:${L2});way["natural"="tree_row"](around:${L2});way["barrier"="hedge"](around:${L2});way["power"~"^(line|minor_line)$"](around:${L2});node["natural"="tree"](around:${L2.replace(/^12,/, '6,')});`);
     st.push(`way["highway"](around:300,${c.p.la.toFixed(5)},${c.p.lo.toFixed(5)});way["natural"="water"](around:40,${c.p.la.toFixed(5)},${c.p.lo.toFixed(5)});`);
     if (c.r) { const [bx, by] = dest(s.lat, s.lon, (c.az + 360) % 360, 1500); st.push(`way["building"](around:15,${s.lat.toFixed(5)},${s.lon.toFixed(5)},${bx.toFixed(5)},${by.toFixed(5)});`); }
   }
@@ -2712,31 +2740,103 @@ function wSnap(top, s, base, els, M, ev, w) {
   return out;
 }
 function segD(px, py, [x1, y1], [x2, y2]) { const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L2)) : 0; return Math.hypot(px - x1 - t * dx, py - y1 - t * dy); }
-// edificios y arboledas en la línea y detrás del sujeto
+// relieve denso en la línea de tiro (fracción visible del sujeto y margen) y horizonte de fondo hasta 40 km
+const rng = (a, b, s) => { const o = []; for (let x = a; x <= b; x += s) o.push(x); return o; };
+async function wTerrain(C, s, base) {
+  let dense = DEM.ok !== false;
+  const build = dn => {
+    const near = [], far = [];
+    for (const c of C) {
+      c.bz = bearing(c.p.la, c.p.lo, s.lat, s.lon); c.D = hav(c.p.la, c.p.lo, s.lat, s.lon) * 1000;
+      c.N = dn ? Math.max(30, Math.min(600, Math.round(c.D / 8))) : 30;
+      c.BG = dn ? [...rng(60, 5000, 60), ...rng(5300, 40000, 300)] : [150, 400, 800, 1500, 2500, 4000, 6000, 9000, 13000, 18000, 25000, 35000];
+      for (let i = 1; i < c.N; i++) near.push(dest(c.p.la, c.p.lo, c.bz, c.D * i / c.N));
+      for (const b of c.BG) far.push(dest(s.lat, s.lon, (c.az + 360) % 360, b));
+    }
+    return {near, far};
+  };
+  let P = build(dense), e1, e2;
+  if (dense) { try { e1 = await demSample(P.near, 13); e2 = await demSample(P.far, 12); if (!e1.every(isFinite) || !e2.every(isFinite)) throw 0; WZ.src = DEM.src; } catch (e) { dense = false; } }
+  if (!dense) { P = build(false); e1 = await elevsOM(P.near); e2 = await elevsOM(P.far); WZ.src = 'Open-Meteo (Copernicus 90 m)'; }
+  let k1 = 0, k2 = 0;
+  for (const c of C) {
+    const eye = c.g + 1.6, D = c.D, angT = Math.atan((base + s.h - eye - KC * D * D) / D), angB = Math.atan((base - eye - KC * D * D) / D);
+    let amax = -1e9, ax = 0, ae = 0; c.prof = [[0, c.g]];
+    for (let i = 1; i < c.N; i++) { const x = D * i / c.N, e = e1[k1++]; c.prof.push([x, e]); if (x > 6 && x < D - 25) { const a = Math.atan((e - eye - KC * x * x) / x); if (a > amax) { amax = a; ax = x; ae = e; } } }
+    c.prof.push([D, base]);
+    c.tamax = amax; c.angT = angT; c.angB = angB; c.tcrit = {x: ax, e: ae};
+    c.tvis = Math.max(0, Math.min(1, (angT - amax) / Math.max(1e-6, angT - angB)));
+    c.tmargin = ax ? (Math.tan(angT) * ax + KC * ax * ax + eye) - ae : 99;
+    c.blkTxt = c.tvis < 0.98 ? `el relieve a ${ax < 1000 ? Math.round(ax) + ' m' : nf(ax / 1000) + ' km'}` : '';
+    let bgMax = -90, bgX = 0;
+    for (const b of c.BG) { const X = D + b, e = e2[k2++], a = deg(Math.atan((e - eye - KC * X * X) / X)); if (a > bgMax) { bgMax = a; bgX = b; } }
+    c.bgMax = bgMax; c.bgX = bgX;
+    const lowEdge = c.alt - (c.r || 0), topDeg = deg(angT), dist = bgX < 1000 ? Math.round(bgX) + ' m' : nf(bgX / 1000) + ' km';
+    if (c.r) {
+      c.bg = bgMax < lowEdge - 0.1 ? 1 : bgMax < c.alt ? 0.5 : bgMax < c.alt + c.r ? 0.2 : 0;
+      const B = c.body === 'Sun' ? 'el sol' : 'la luna';
+      c.bgTxt = c.bg >= 1 ? `${B[0].toUpperCase() + B.slice(1)} asoma por encima del horizonte del fondo (lo más alto, a ${nf(Math.max(0, bgMax))}° y ${dist} detrás del sujeto).` : c.bg > 0 ? `El horizonte del fondo (${nf(bgMax)}°, ${dist} detrás del sujeto) tapa parte del disco.` : `El horizonte del fondo (${nf(bgMax)}°, ${dist} detrás del sujeto) tapa ${B} en ese momento.`;
+      if (bgMax > topDeg) c.bgTxt += ' El sujeto se recortará contra el monte, no contra el cielo.';
+    } else { c.bg = bgMax < c.alt - 5 ? 1 : 0.4; c.bgTxt = `Horizonte del fondo a ${nf(Math.max(0, bgMax))}°; el cielo queda por encima.`; }
+  }
+}
+// edificios (y sus partes), arboledas, hileras de árboles, árboles sueltos y torres en la línea; edificios detrás del sujeto
 function wObst(c, s, base, els) {
   const [P] = enu(c.p.la, c.p.lo), [sx, sy] = P(s.lat, s.lon), D = Math.hypot(sx, sy), ux = sx / D, uy = sy / D, eye = c.g + 1.6;
-  const polys = els.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 2 && e.tags && !e.tags.highway).map(e => { const pg = e.geometry.map(g => P(g.lat, g.lon)); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of pg) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return {pg, bb: [x0, x1, y0, y1], t: e.tags, self: pip(sx, sy, pg)}; });
-  c.inside = polys.some(q => (q.t.building || q.t.natural === 'water') && pip(0, 0, q.pg));
-  const gAt = x => { const pr = c.prof || []; if (!pr.length) return c.g; let a = [0, c.g]; for (const q of pr) { if (q[0] >= x) { const f = (x - a[0]) / Math.max(1e-6, q[0] - a[0]); return a[1] + f * (q[1] - a[1]); } a = q; } return a[1]; };
-  let amax = -1e9, what = '';
-  const st = Math.max(4, D / 400);
-  for (let x = 10; x < D - 20; x += st) {
+  const ways = els.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 1 && e.tags && !e.tags.highway);
+  const polys = [], rows = [], power = [];
+  for (const e of ways) {
+    const pg = e.geometry.map(g => P(g.lat, g.lon)), t = e.tags;
+    if (t.power === 'line' || t.power === 'minor_line') { power.push(pg); continue; }
+    if (t.natural === 'tree_row' || t.barrier === 'hedge') { rows.push({pg, t}); continue; }
+    if (pg.length < 3) continue;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of pg) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    polys.push({pg, bb: [x0, x1, y0, y1], t, self: pip(sx, sy, pg)});
+  }
+  const trees = els.filter(e => e.type === 'node' && e.tags && e.tags.natural === 'tree').map(e => ({p: P(e.lat, e.lon), t: e.tags}));
+  c.inside = polys.some(q => (q.t.building || q.t.natural === 'water' || q.t['building:part']) && pip(0, 0, q.pg));
+  const gAt = x => { const pr = c.prof || []; let a = pr[0] || [0, c.g]; for (const q of pr) { if (q[0] >= x) { const f = (x - a[0]) / Math.max(1e-6, q[0] - a[0]); return a[1] + f * (q[1] - a[1]); } a = q; } return a[1]; };
+  let amax = -1e9, what = '', hit = null; c.obs = [];
+  const st = Math.max(3, D / 700), dist = x => x < 1000 ? Math.round(x) + ' m' : nf(x / 1000) + ' km';
+  const look = (x, h, kind, name) => { const g = gAt(x), a = Math.atan((g + h - eye - KC * x * x) / x); if (a > c.angB - 0.002) c.obs.push([x, g + h, kind]); if (a > amax) { amax = a; hit = {x, top: g + h}; what = `${kind}${name ? ' «' + name + '»' : ''} a ${dist(x)}${h ? ` (≈${Math.round(h)} m)` : ''}`; } };
+  for (let x = 8; x < D - 20; x += st) {
     const px = ux * x, py = uy * x;
     for (const q of polys) {
       if (q.self || q.t.natural === 'water' || px < q.bb[0] || px > q.bb[1] || py < q.bb[2] || py > q.bb[3] || !pip(px, py, q.pg)) continue;
-      const {h} = osmH(q.t), a = Math.atan((gAt(x) + h - eye - KC * x * x) / x);
-      if (a > amax) { amax = a; what = `${q.t.building ? 'edificio' : q.t.man_made ? 'torre' : 'arboleda'}${q.t.name ? ' «' + q.t.name + '»' : ''} a ${x < 1000 ? Math.round(x) + ' m' : nf(x / 1000) + ' km'}`; }
+      const {h} = osmH(q.t); look(x, h, q.t.building || q.t['building:part'] ? 'edificio' : q.t.man_made ? 'torre' : 'arboleda', q.t.name);
     }
+    for (const r of rows) for (let i = 1; i < r.pg.length; i++) if (segD(px, py, r.pg[i - 1], r.pg[i]) < 4) { look(x, num(r.t.height) || (r.t.barrier === 'hedge' ? 2 : 12), r.t.barrier === 'hedge' ? 'seto' : 'hilera de árboles'); break; }
+    for (const tr of trees) if (Math.hypot(tr.p[0] - px, tr.p[1] - py) < 5) look(x, num(tr.t.height) || 10, 'árbol');
   }
   c.ovis = amax < -1e8 ? 1 : Math.max(0, Math.min(1, (c.angT - amax) / Math.max(1e-6, c.angT - c.angB)));
+  if (hit) { const m = (Math.tan(c.angT) * hit.x + KC * hit.x * hit.x + eye) - hit.top; c.omargin = m; }
   if (c.ovis < 0.98 && c.ovis <= c.tvis) c.blkTxt = what;
+  else if (hit && c.omargin < 6) c.near = `pasa muy justo por encima de ${what}: ${nf(Math.max(0, c.omargin))} m de margen`;
+  // líneas eléctricas que cruzan la vista
+  for (const pg of power) for (let i = 1; i < pg.length; i++) { const [x1, y1] = pg[i - 1], [x2, y2] = pg[i], dx = x2 - x1, dy = y2 - y1, den = ux * dy - uy * dx; if (Math.abs(den) < 1e-9) continue; const t = (x1 * dy - y1 * dx) / den, u = (x1 * uy - y1 * ux) / den; if (u >= 0 && u <= 1 && t > 5 && t < D) { c.power = t; break; } }
   // edificios detrás del sujeto que puedan tapar el astro
   if (c.r) {
     let bmax = -90;
-    for (const q of polys) { if (q.self || !q.t.building) continue; const cx = (q.bb[0] + q.bb[1]) / 2, cy = (q.bb[2] + q.bb[3]) / 2, x = cx * ux + cy * uy, lat = Math.abs(cx * uy - cy * ux); if (x <= D + 5 || lat > 15) continue; const {h} = osmH(q.t); bmax = Math.max(bmax, deg(Math.atan((base + h - eye - KC * x * x) / x))); }
+    for (const q of polys) { if (q.self || !(q.t.building || q.t['building:part'])) continue; const cx = (q.bb[0] + q.bb[1]) / 2, cy = (q.bb[2] + q.bb[3]) / 2, x = cx * ux + cy * uy, lat = Math.abs(cx * uy - cy * ux); if (x <= D + 5 || lat > 15) continue; const {h} = osmH(q.t); bmax = Math.max(bmax, deg(Math.atan((base + h - eye - KC * x * x) / x))); }
     if (bmax > c.alt - c.r) { c.bg = Math.min(c.bg, bmax > c.alt + c.r ? 0 : 0.4); c.bgTxt += ' Hay un edificio detrás del sujeto que puede tapar parte del disco.'; }
   }
 }
+// perfil del terreno dibujado (lo que hay entre tú y el sujeto)
+function wProfile(c, R) {
+  const pr = c.prof || []; if (pr.length < 3 || !R.s) return '';
+  const W = 320, H = 96, D = c.dm, eye = c.g + 1.6, top = R.base + R.s.h;
+  const obsTop = (c.obs || []).map(o => o[1]);
+  let lo = Math.min(...pr.map(q => q[1]), R.base) - 4, hi = Math.max(...pr.map(q => q[1]), top, eye, ...obsTop) + 6;
+  const X = x => 4 + (W - 30) * x / D, Y = e => H - 6 - (H - 14) * (e - lo) / (hi - lo);
+  const step = Math.max(1, Math.floor(pr.length / 160));
+  const ground = pr.filter((_, i) => i % step === 0 || i === pr.length - 1).map(q => `${X(q[0]).toFixed(1)},${Y(q[1] - KC * q[0] * q[0]).toFixed(1)}`).join(' ');
+  const ok = (c.vis || 0) >= 0.98, col = ok ? '#2DECC1' : '#FC3C4B';
+  const obs = (c.obs || []).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 60)) === 0).map(o => `<line x1="${X(o[0]).toFixed(1)}" x2="${X(o[0]).toFixed(1)}" y1="${Y(o[1] - KC * o[0] * o[0] - (o[2] === 'edificio' ? 0 : 0)).toFixed(1)}" y2="${Y(lo).toFixed(1)}" stroke="${o[2] === 'edificio' ? '#ffb86b' : '#7bd88f'}" stroke-width="2" opacity=".8"/>`).join('');
+  const sx = X(D), sy0 = Y(R.base - KC * D * D), sy1 = Y(top - KC * D * D);
+  const ang = c.alt != null ? c.alt : 0, mx = W - 10, my = Math.max(8, sy1 - Math.tan(rad(Math.min(ang, 40))) * (mx - sx) * (hi - lo) / ((H - 14)) * 0 - 10);
+  return `<svg class="wprof" viewBox="0 0 ${W} ${H}" role="img" aria-label="Perfil del terreno entre el punto y el sujeto"><polygon points="${X(0)},${Y(lo)} ${ground} ${X(D)},${Y(lo)}" fill="#3a3f66"/>${obs}<line x1="${X(0)}" y1="${Y(eye)}" x2="${sx}" y2="${sy1}" stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/><line x1="${sx}" x2="${sx}" y1="${sy0}" y2="${sy1}" stroke="#fff" stroke-width="3"/><circle cx="${X(0)}" cy="${Y(eye)}" r="3.5" fill="#A883F2"/>${c.r ? `<circle cx="${mx}" cy="${my}" r="6" fill="#f4f1de"/>` : ''}<text x="4" y="11" fill="#A9ADCF" font-size="10" font-family="Inter,sans-serif">Tú · ${Math.round(c.g)} m</text><text x="${W - 4}" y="${H - 2}" text-anchor="end" fill="#A9ADCF" font-size="10" font-family="Inter,sans-serif">${R.s.name.split(' (')[0].slice(0, 26)} · ${D < 1000 ? Math.round(D) + ' m' : nf(D / 1000) + ' km'}</text></svg>`;
+}
+
 function wLight(ev, sa, c) {
   if (ev.kind === 'mw' || ev.kind === 'met') return sa < -18 ? (c.dark === false ? 0.4 : 1) : 0.2;
   if (ev.kind === 'sun') return sa > -1 && sa < 6 ? 1 : 0.5;
@@ -2814,6 +2914,11 @@ $('wBody').addEventListener('change', e => {
   savePrefs(); if (t.id !== 'wSh') drawWiz(); else wCheck();
 });
 $('wSteps').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; const w = wz(), n = +b.dataset.ws; if (n === 4 && !WZ.busy && !WZ.res) return; w.step = n; savePrefs(); drawWiz(); });
+$('wCancel').addEventListener('click', () => {
+  if (WZ.busy) { WZ.run++; WZ.busy = false; WZ.log = []; const w = wz(); w.step = 3; savePrefs(); drawWiz(); toast('Búsqueda detenida.'); return; }
+  WZ.run++; WZ.res = null; WZ.log = []; WZ.poi = false; prefs.wiz = {}; prefs.wizBack = 0; savePrefs();
+  if ($('wCancel').textContent === 'Nuevo plan') { drawWiz(); window.scrollTo(0, 0); } else location.hash = 'mapa';
+});
 $('wPrev').addEventListener('click', () => { const w = wz(); w.step = Math.max(1, w.step - (w.step === 5 ? 2 : 1)); savePrefs(); drawWiz(); window.scrollTo(0, 0); });
 $('wNext').addEventListener('click', () => { const w = wz(); if ($('wNext').disabled) return; w.step++; savePrefs(); if (w.step === 4) wSearch(); else drawWiz(); window.scrollTo(0, 0); });
 $('wUse').addEventListener('click', async () => {

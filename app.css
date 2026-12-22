@@ -252,3 +252,7 @@ b.good{color:#2DECC1}b.bad{color:#ff9aa5}
 .wres .acts{display:flex;flex-wrap:wrap;gap:6px}
 
 .wnav{position:sticky;bottom:66px;z-index:20;background:linear-gradient(transparent,var(--bg) 30%);padding:14px 0 8px}
+.wprof{display:block;width:100%;height:auto;margin-top:8px;background:#1d1f36;border-radius:8px}
+.wnav.flat{position:static;background:none}
+.wnav .wx{flex:0 0 auto;padding:0 14px;color:#ff9aa5;border-color:rgba(255,154,165,.5)}
+.wres dd .wprof{margin-left:-96px;width:calc(100% + 96px)}
